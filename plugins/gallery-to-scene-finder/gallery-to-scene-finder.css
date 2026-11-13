@@ -1,0 +1,103 @@
+/* GalleryToSceneFinder: review dialog (above Bootstrap modals, 1050) and the gallery Edit tab button. */
+.gtsf-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 1060;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(0, 0, 0, 0.6);
+}
+.gtsf-dialog {
+  display: flex;
+  flex-direction: column;
+  width: min(960px, 96vw);
+  max-height: 90vh;
+  border-radius: 6px;
+  background: var(--card-color, #30404d);
+  color: var(--text-color, #f5f8fa);
+  box-shadow: 0 8px 32px rgba(0, 0, 0, 0.5);
+}
+.gtsf-header { padding: 0.75rem 1rem; border-bottom: 1px solid rgba(255, 255, 255, 0.1); }
+.gtsf-header h4 { margin: 0; }
+.gtsf-body { flex: 1; overflow-y: auto; padding: 0.75rem 1rem; }
+.gtsf-footer {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.75rem 1rem;
+  border-top: 1px solid rgba(255, 255, 255, 0.1);
+}
+.gtsf-status { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.gtsf-buttons { display: flex; gap: 0.5rem; }
+.gtsf-gallery {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.75rem;
+  margin: 0.75rem 0;
+  padding: 0.6rem 0.75rem;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.2);
+}
+.gtsf-gmain { flex: 1; min-width: 0; }
+
+/* Gallery card (top right of each gallery): cover, mouse-scrub preview of the images */
+.gtsf-gcard { flex: none; width: 150px; color: inherit; text-decoration: none; }
+.gtsf-gcard:hover { color: inherit; text-decoration: none; }
+.gtsf-gcard-frame {
+  position: relative;
+  height: 200px;
+  overflow: hidden;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.35);
+  cursor: ew-resize;
+}
+.gtsf-gcard-img { width: 100%; height: 100%; object-fit: contain; user-select: none; }
+.gtsf-gcard-bar { position: absolute; left: 0; bottom: 0; width: 0; height: 3px; background: var(--primary, #137cbd); }
+.gtsf-gcard-caption { margin-top: 0.2rem; text-align: center; font-size: 0.8em; opacity: 0.75; }
+
+/* Preview of the chosen option: scene cover next to the changes */
+.gtsf-prow { display: flex; align-items: flex-start; gap: 0.75rem; margin-top: 0.4rem; }
+.gtsf-scover { flex: none; width: 240px; }
+.gtsf-scover img { display: block; width: 100%; max-height: 160px; object-fit: contain; border-radius: 4px; background: rgba(0, 0, 0, 0.35); }
+.gtsf-pchanges { flex: 1; min-width: 0; }
+.gtsf-prow .gtsf-sub { margin-top: 0; }
+
+@media (max-width: 640px) {
+  .gtsf-gallery, .gtsf-prow { flex-direction: column; }
+  .gtsf-gallery > .gtsf-gcard { order: -1; align-self: flex-end; }
+  .gtsf-scover { width: 100%; }
+}
+.gtsf-ghead { display: flex; align-items: baseline; gap: 0.5rem; font-weight: 600; }
+.gtsf-gtitle { min-width: 0; overflow-wrap: anywhere; }
+.gtsf-tag { padding: 0 0.4rem; border-radius: 3px; background: rgba(255, 255, 255, 0.15); font-size: 0.8em; font-weight: 400; }
+.gtsf-meta { font-size: 0.85em; overflow-wrap: anywhere; }
+.gtsf-muted { opacity: 0.7; font-size: 0.85em; overflow-wrap: anywhere; }
+.gtsf-note { color: #ffc107; font-size: 0.85em; }
+.gtsf-err { color: #ff6b6b; }
+.gtsf-options { margin-top: 0.4rem; }
+.gtsf-option { display: flex; align-items: baseline; gap: 0.5rem; margin: 0.15rem 0; cursor: pointer; overflow-wrap: anywhere; }
+.gtsf-option input { flex: none; }
+.gtsf-score {
+  display: inline-block;
+  min-width: 2.2em;
+  margin-right: 0.4rem;
+  padding: 0 0.3rem;
+  border-radius: 3px;
+  text-align: center;
+  font-weight: 600;
+}
+.gtsf-score-good { background: #28a745; color: #fff; }
+.gtsf-score-mid { background: #ffc107; color: #222; }
+.gtsf-score-low { background: rgba(255, 255, 255, 0.2); }
+.gtsf-sub { margin-top: 0.4rem; font-size: 0.85em; font-weight: 600; }
+.gtsf-changes { font-size: 0.85em; }
+.gtsf-changes th { padding-right: 0.75rem; font-weight: 400; opacity: 0.8; }
+.gtsf-changes td { padding-right: 0.5rem; overflow-wrap: anywhere; }
+.gtsf-before { text-decoration: line-through; opacity: 0.7; }
+.gtsf-after { color: #7ee787; }
+.gtsf-result { margin-top: 0.4rem; font-weight: 600; }
+.gtsf-r-updated { color: #7ee787; }
+.gtsf-r-error { color: #ff6b6b; }
+.gtsf-r-skipped, .gtsf-r-unchanged { opacity: 0.8; }
+.gtsf-find-btn { margin-left: 0.5rem; }

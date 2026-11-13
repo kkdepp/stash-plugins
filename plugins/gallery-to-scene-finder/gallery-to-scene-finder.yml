@@ -1,0 +1,31 @@
+name: GalleryToSceneFinder
+# requires: kkdepp_lib
+description: Finds the scene a gallery belongs to from its title or zip file name, then links it and fills the gallery's studio, date and performers after you review the match.
+version: 1.2.1
+url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/gallery-to-scene-finder
+exec:
+  - python3
+  - "{pluginDir}/backend.py"
+interface: raw
+ui:
+  # backend.py uses the Stash client of the kkdepp_lib library plugin;
+  # the "# requires:" line above makes a plugin source install it with this plugin.
+  requires:
+    - kkdepp_lib
+  javascript:
+    - gallery-to-scene-finder.js
+  css:
+    - gallery-to-scene-finder.css
+settings:
+  includeOrganized:
+    displayName: Include organized galleries
+    description: "Off: galleries marked as organized are shown but never changed. On: they can be updated too."
+    type: BOOLEAN
+  minScore:
+    displayName: Minimum score for a pre-selected match
+    description: "Score (1-100) a scene needs to be pre-selected in the review dialog; it must also be 10 points ahead of the next one. Empty or 0: 70."
+    type: NUMBER
+  replaceExisting:
+    displayName: Replace existing values
+    description: "Off: the studio and date are only set when the gallery has none, and performers are added to the gallery's own. On: studio, date and performers become those of the scene (or of the title)."
+    type: BOOLEAN
