@@ -1,0 +1,113 @@
+/* videoQualityScorer.css — Stash plugin */
+
+.vqs-header {
+  white-space: nowrap;
+  font-weight: 600;
+  color: #a0aec0;
+  font-size: 0.85rem;
+  padding: 0.5rem 0.75rem;
+}
+
+.vqs-cell {
+  vertical-align: middle;
+  padding: 0.4rem 0.5rem;
+  white-space: nowrap;
+  position: relative;
+}
+
+.vqs-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 8px;
+  border-radius: 12px;
+  font-size: 0.78rem;
+  font-weight: 600;
+  cursor: help;
+  user-select: none;
+  transition: opacity 0.15s;
+  position: relative;
+}
+
+.vqs-badge:hover {
+  opacity: 0.9;
+}
+
+/* Tooltip handled by JS */
+#vqs-tooltip {
+  position: fixed;
+  background: #1a202c;
+  color: #e2e8f0;
+  border: 1px solid #4a5568;
+  border-radius: 6px;
+  padding: 6px 10px;
+  font-size: 0.72rem;
+  font-weight: 400;
+  white-space: pre;
+  pointer-events: none;
+  z-index: 99999;
+  min-width: 220px;
+  max-width: 420px;
+  box-shadow: 0 4px 12px rgba(0,0,0,0.5);
+  line-height: 1.6;
+  display: none;
+}
+
+/* Best quality */
+.vqs-best {
+  background-color: rgba(72, 187, 120, 0.18);
+  border: 1px solid rgba(72, 187, 120, 0.5);
+  color: #68d391;
+}
+
+/* Grey zone */
+.vqs-grey {
+  background-color: rgba(237, 137, 54, 0.18);
+  border: 1px solid rgba(237, 137, 54, 0.5);
+  color: #f6ad55;
+}
+
+/* Lower quality */
+.vqs-worst {
+  background-color: rgba(245, 101, 101, 0.18);
+  border: 1px solid rgba(245, 101, 101, 0.5);
+  color: #fc8181;
+}
+
+.vqs-label {
+  letter-spacing: 0.02em;
+}
+
+.vqs-ratio {
+  font-size: 0.72rem;
+  opacity: 0.8;
+  margin-left: 2px;
+}
+
+/* Path filter (Duplicate Checker) */
+.vqs-filter {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.75rem;
+  margin: 0.5rem 0;
+}
+
+.vqs-filter-input {
+  flex: 1 1 280px;
+  max-width: 480px;
+}
+
+.vqs-filter-count,
+.vqs-filter-hint {
+  font-size: 0.8rem;
+}
+
+.vqs-filter-count:empty,
+.vqs-filter-hint:empty {
+  display: none;
+}
+
+tr.vqs-filter-hidden {
+  display: none !important;
+}

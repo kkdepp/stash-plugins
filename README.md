@@ -6,6 +6,7 @@ Plugins for [Stash](https://github.com/stashapp/stash), tested on **Stash v0.31.
 |--------|--------------|
 | [Task Scheduler](plugins/task_scheduler/) | Scheduled library scans with pre / post scripts, an optional Identify step, run history and an instant file preview. |
 | [GalleryToSceneFinder](plugins/gallery-to-scene-finder/) | Finds the scene a gallery belongs to from its title or zip name, then links it and fills the gallery's studio, date and performers after a review. |
+| [videoQualityScorer](plugins/videoQualityScorer/) | Quality score badges and a file path filter in the Duplicate Checker. |
 | [kkdepp_lib](plugins/kkdepp_lib/) | Shared code used by the plugins above. Installed automatically with them. |
 
 ## Install from Stash (recommended)
