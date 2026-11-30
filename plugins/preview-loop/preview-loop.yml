@@ -1,0 +1,9 @@
+name: Preview Loop
+description: Adds preview loop buttons on scene pages, scraper modal, and merge modal.
+version: 1.0.3
+url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/preview-loop
+ui:
+  javascript:
+    - preview-loop.js
+  css:
+    - preview-loop.css
