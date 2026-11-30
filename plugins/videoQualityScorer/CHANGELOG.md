@@ -1,5 +1,12 @@
 # Changelog — videoQualityScorer
 
+## 1.0.2 — 2026-11-30
+
+### Fixed
+- The plugin no longer writes default settings to Stash when a page loads. Stash replaces a plugin's whole
+  settings on each save, so that write could erase settings you had already saved. Missing settings now simply
+  use their defaults.
+
 ## 1.0.1 — 2026-11-26
 
 ### Changed

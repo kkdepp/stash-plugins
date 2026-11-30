@@ -130,20 +130,10 @@
         body: JSON.stringify({ query: "{ configuration { plugins } }" }),
       });
       const data = await resp.json();
+      // Read-only: a missing setting uses its default in memory. Never write
+      // defaults back: configurePlugin replaces the plugin's whole settings
+      // map, so writing only the missing keys would erase the others.
       const cfg = data?.data?.configuration?.plugins?.videoQualityScorer || {};
-
-      // Initialise missing settings with their defaults
-      const missing = Object.entries(DEFAULTS).filter(([k]) => cfg[k] == null);
-      if (missing.length > 0) {
-        const inputStr = missing.map(([k, v]) => `${k}: ${v}`).join(", ");
-        await fetch("/graphql", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            query: `mutation { configurePlugin(plugin_id: "videoQualityScorer", input: {${inputStr}}) }`,
-          }),
-        });
-      }
 
       _settings = {
         thresholdLow:       _parseSetting(cfg, "threshold_grey_low",  DEFAULTS.threshold_grey_low),
