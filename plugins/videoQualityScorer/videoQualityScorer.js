@@ -267,10 +267,15 @@
         scoreCell.className = "vqs-cell";
         codecCell.after(scoreCell);
       }
-      scoreCell.innerHTML = "";
       const badge = makeBadge(ratioPct, s.score, s.codec, s.width, s.height, s.bitrate);
+      // Rebuild the cell only when its badge changes: rewriting it on every
+      // pass is a DOM mutation that re-triggers the page MutationObserver,
+      // which would redraw every badge in a loop (every ~400 ms).
+      const key = `${badge.className}|${badge.innerHTML}|${badge.getAttribute("data-vqs-tip")}`;
+      if (scoreCell.dataset.vqsKey === key) return;
+      scoreCell.dataset.vqsKey = key;
+      scoreCell.replaceChildren(badge);
       scoreCell.title = badge.getAttribute("data-vqs-tip") || "";
-      scoreCell.appendChild(badge);
     });
   }
 

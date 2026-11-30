@@ -1,5 +1,12 @@
 # Changelog — videoQualityScorer
 
+## 1.0.3 — 2026-11-30
+
+### Fixed
+- Duplicate Checker: the quality badges are no longer redrawn continuously (about every 400 ms) while the page is
+  open. This removes the constant CPU use on large pages, the flickering tooltip and the lost text selection in
+  the Quality Score column. Badges are now only updated when the table changes.
+
 ## 1.0.2 — 2026-11-30
 
 ### Fixed

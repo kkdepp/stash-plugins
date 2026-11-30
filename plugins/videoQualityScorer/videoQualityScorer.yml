@@ -1,6 +1,6 @@
 name: videoQualityScorer
 description: Scores visual quality of duplicate scenes using Netflix bitrate targets + resolution weighting. Displays badges directly in the Duplicate Scenes page, with a file path filter for the displayed groups.
-version: 1.0.2
+version: 1.0.3
 url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/videoQualityScorer
 
 ui:
