@@ -1,0 +1,40 @@
+name: sceneDuplicateTweak
+description: Duplicate Checker tweaks. Scores the visual quality of duplicate scenes (bitrate targets + resolution weighting, shown as badges), filters the displayed groups by file path, and can hide re-releases (groups whose scenes are linked to different StashDB scenes).
+version: 1.0.0
+url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/sceneDuplicateTweak
+
+ui:
+  javascript:
+    - sceneDuplicateTweak.js
+  css:
+    - sceneDuplicateTweak.css
+
+settings:
+  threshold_grey_low:
+    displayName: "Grey zone threshold (%)"
+    description: "Files within this % of the best score are rated ~Equal (orange). Below is Lower (red). Default: 85"
+    type: NUMBER
+  resolution_exponent:
+    displayName: "Resolution exponent"
+    description: "Structural bonus for higher resolution (0 = ignore resolution, 1 = full linear weight). Default: 0.4"
+    type: STRING
+  eff_hevc:
+    displayName: "Codec efficiency — HEVC/H.265"
+    description: "Lower = more efficient vs H.264 (ref=1.0). Default: 0.5 (2× more efficient)"
+    type: STRING
+  eff_vc1:
+    displayName: "Codec efficiency — VC-1/WMV3"
+    description: "Efficiency factor for VC-1, WMV3, WMV9. Default: 1.5"
+    type: STRING
+  eff_mpeg4:
+    displayName: "Codec efficiency — MPEG-4 (DivX/Xvid)"
+    description: "Efficiency factor for MPEG-4 Part 2, DivX, Xvid. Default: 1.4"
+    type: STRING
+  eff_vp8:
+    displayName: "Codec efficiency — VP8"
+    description: "Efficiency factor for VP8. Default: 1.15"
+    type: STRING
+  eff_mpeg2:
+    displayName: "Codec efficiency — MPEG-2"
+    description: "Efficiency factor for MPEG-2 (DVD, broadcast). Default: 1.8"
+    type: STRING
