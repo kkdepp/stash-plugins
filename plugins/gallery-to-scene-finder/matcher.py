@@ -25,6 +25,13 @@ TLD = re.compile(r"\.(com|net|org|xxx|tv|io|co\.uk|co|de|fr|eu|nl|es|it|cz)$", r
 JUNK_WORDS = re.compile(
     r"\b(zip|rar|size|resolution|number of|photos?|pics?|pictures?|images?|imgs?|"
     r"\d+\s*(?:mb|gb|kb|px|p)|megapixels?)\b", re.I)
+# File details glued to the end without a separator ("... Total images; 92 Size; 115 89 MB"): from the
+# first "<label>;" or "<label>:" to the end
+DETAILS_TAIL = re.compile(
+    r"\s+(?:total\s+(?:images?|pics?|photos?)|number\s+of\s+(?:images?|pics?|photos?)|zip\s+size|size|"
+    r"picture\s+resolution|resolution)\s*[;:].*$", re.I)
+# Scene code: a standalone number of 5 to 8 digits ("[Studio] YY MM DD 123456 Names")
+RE_CODE = re.compile(r"(?<![\w.])(\d{5,8})(?![\w.])")
 # Separators between such segments: " l ", " | ", " • "
 JUNK_SPLIT = re.compile(r"\s+[l|•·]\s+")
 # Noise at the end of the text
@@ -34,6 +41,20 @@ TRAILING_NOISE = re.compile(
 # Bracket noise ("[96 pics]", "(3000px)", "[1080p]", "[HD]")
 BRACKET_NOISE = re.compile(r"^(?:\d+\s*(?:photos?|pics?|pictures?|images?|imgs?)|x?\d+|\d{3,5}\s*px|"
                            r"\d{3,4}p|hd|uhd|4k|fhd|sd|zip|images?|pics?|photos?)$", re.I)
+
+# Look-alike characters that downloaders write in file names instead of the ones a file name cannot hold
+# ("08⁄07⁄18" with a fraction slash, " ¦ " with a broken bar): read as the ASCII character they stand for.
+# Applied after the path is split off, so a slash here never cuts the name.
+LOOKALIKES = str.maketrans({
+    "⁄": "/",   # ⁄ fraction slash
+    "∕": "/",   # ∕ division slash
+    "⧸": "/",   # ⧸ big solidus
+    "／": "/",   # ／ fullwidth solidus
+    "¦": "|",   # ¦ broken bar
+    "∣": "|",   # ∣ divides
+    "｜": "|",   # ｜ fullwidth vertical line
+    "│": "|",   # │ box drawings light vertical
+})
 
 NAME_SPLIT = re.compile(r"\s*(?:&|,|\+|/|\band\b|\bfeat\.?|\bft\.?|\bwith\b)\s*", re.I)
 # Separators that mark a list of names on their own (a comma alone may be part of a title)
@@ -78,6 +99,7 @@ RE_XXYY = re.compile(r"(?<![\d.\-/])(\d{1,2})[-/](\d{1,2})[-/](\d{2})(?![\d.\-/]
 RE_SLUG = re.compile(r"(?<![\d.])(\d{2})-(\d{2})-(\d{2})(?![\d.])")
 RE_YMD_SHORT = re.compile(r"(?<!\d)(?<!\d\.)(\d{2})\.(\d{2})\.(\d{2})(?!\d)(?!\.\d)")   # scene releases: 18.05.31
 RE_YMD_COMPACT = re.compile(r"(?<!\d)((?:19|20)\d{2})(\d{2})(\d{2})(?!\d)")
+RE_YMD_SPACED = re.compile(r"(?<![\w.])(\d{2}) (\d{2}) (\d{2})(?![\w.])")   # scene releases: "[Studio] YY MM DD"
 
 
 def _date(y, m, d):
@@ -105,7 +127,7 @@ def extract_dates(text):
     readings (two for an ambiguous 05-06-2018: day-month first, then month-day), empty if none."""
     for rx, kind in ((RE_MDY_TEXT, "mdy_text"), (RE_DMY_TEXT, "dmy_text"), (RE_YMD, "ymd"),
                      (RE_XXY, "xxy"), (RE_YMD_COMPACT, "ymd"), (RE_YMD_SHORT, "short"), (RE_XXYY, "xxyy"),
-                     (RE_SLUG, "slug")):
+                     (RE_SLUG, "slug"), (RE_YMD_SPACED, "short")):
         for m in rx.finditer(text):
             if kind == "mdy_text":
                 if not _month_start_ok(text, m.start()):
@@ -172,20 +194,38 @@ def parse_title(raw):
     studio and file details removed), used for whole-text matching when the layout is unknown."""
     text = (raw or "").strip()
     text = text.replace("\\", "/").rsplit("/", 1)[-1]     # a full path: keep the file name
+    text = text.translate(LOOKALIKES)
     text = ARCHIVE_EXT.sub("", text)
     text = _strip_junk_segments(text)
+    text = DETAILS_TAIL.sub("", text)
 
     dates, text = extract_dates(text)
 
     # Bracketed groups ("[Studio.com]"): the first one that is not file noise is the studio, the
     # others are dropped (a bracketed date was already taken out above, leaving "()").
-    studio = None
+    # The first group that is not file noise is the studio; the next one ("(Scene Title)") is kept as a
+    # title for names whose only other part is a list of performers.
+    studio, bracket_title = None, None
     for m in re.finditer(r"[\[({]([^\])}]*)[\])}]", text):
         inner = m.group(1).strip()
         if inner and not BRACKET_NOISE.match(inner):
-            studio = _clean_studio(inner)
-            break
+            if studio is None:
+                studio = _clean_studio(inner)
+            else:
+                bracket_title = " ".join(inner.split())
+                break
     text = re.sub(r"[\[({][^\])}]*[\])}]", " ", text)
+
+    # A code inside a part is taken out of it; a code that is a part of its own ("Studio - Name - 12345") is
+    # left in place, so that the layout of the parts (studio first when there are three) is unchanged.
+    code = None
+    m = RE_CODE.search(text)
+    if m:
+        code = m.group(1)
+        before, after = text[:m.start()].rstrip(), text[m.end():].lstrip()
+        alone = (not before or before[-1] in "-–—~") and (not after or after[0] in "-–—~")
+        if not alone:
+            text = before + " " + after
 
     # Dotted / underscored names ("Ann.Sample") when the text has no real spaces
     text = text.replace("_", " ")
@@ -208,9 +248,12 @@ def parse_title(raw):
         title = " - ".join(s for i, s in enumerate(rest) if i != perf_idx) or None
     elif segments:
         title = segments[0]
+    if bracket_title and not performers and (not segments or looks_like_names(segments[0])) and len(segments) <= 1:
+        performers = split_names(segments[0]) if segments else []
+        title = bracket_title
 
     return {"raw": raw or "", "text": text, "studio": studio or None, "dates": dates,
-            "performers": performers, "title": title, "segments": segments}
+            "performers": performers, "title": title, "segments": segments, "code": code}
 
 
 # ── Scoring ──────────────────────────────────────────────────────────────────

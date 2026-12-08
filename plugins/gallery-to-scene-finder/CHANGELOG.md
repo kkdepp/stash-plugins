@@ -1,5 +1,23 @@
 # Changelog
 
+## 1.3.1 — 2026-12-08
+
+### Fixed
+- More name formats are read: dates written `YY MM DD` with spaces, a scene code (a number of 5 to 8 digits,
+  also used to search scenes with the same code), a bracketed scene title after the studio
+  (`[Studio] … Performers (Title)`), and file details glued to the end (`Total images; 92 Size; 115 MB`).
+
+## 1.3.0 — 2026-12-08
+
+### Added
+- When a scene is chosen, the gallery takes the scene's title, whatever the "Replace existing values" setting
+  (the gallery title is usually the raw zip or folder name). The change is shown in the review before applying.
+  A scene without a title, or "No scene: fill from the title", leaves the gallery title unchanged.
+
+### Fixed
+- Names written with look-alike characters (`⁄` for `/`, `¦` for `|`, as some downloaders do) are now parsed:
+  their dates are found and their file details are stripped, so their scene can be found.
+
 ## 1.2.1 — 2026-11-14
 
 ### Changed

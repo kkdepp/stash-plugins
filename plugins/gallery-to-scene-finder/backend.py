@@ -210,6 +210,8 @@ def candidate_filters(parsed, res):
         filters.append({"title": {"value": phrase, "modifier": "MATCHES_REGEX"}})
     for day in parsed.get("dates") or []:
         filters.append({"date": {"value": _shift(day, -1), "value2": _shift(day, 1), "modifier": "BETWEEN"}})
+    if parsed.get("code"):
+        filters.append({"code": {"value": parsed["code"], "modifier": "EQUALS"}})
     perf_ids = sorted({str(m["id"]) for p in res["performers"] if len(p["matches"]) == 1 for m in p["matches"]})
     studio_ids = sorted(res["studio_ids"])
     if perf_ids:
@@ -269,6 +271,7 @@ def _ref(obj):
 
 def scene_source(scene):
     return {"scene": {"id": str(scene["id"]), "name": scene.get("title") or ""},
+            "title": (scene.get("title") or "").strip() or None,
             "studio": _ref(scene.get("studio")), "date": scene.get("date") or None,
             "performers": [_ref(p) for p in scene.get("performers") or []]}
 
@@ -290,6 +293,13 @@ def plan_changes(gallery, source, replace):
         changes["scene_ids"] = linked + [source["scene"]["id"]]
         diff.append({"field": "scene", "before": [s.get("title") or s["id"] for s in gallery.get("scenes") or []],
                      "after": source["scene"]["name"] or source["scene"]["id"]})
+
+    # The gallery takes the chosen scene's title, whatever the mode: the gallery title is usually the raw
+    # zip / folder name the match was made from. A scene without a title changes nothing.
+    cur_title, new_title = (gallery.get("title") or "").strip() or None, source.get("title")
+    if new_title and cur_title != new_title:
+        changes["title"] = new_title
+        diff.append({"field": "title", "before": cur_title, "after": new_title})
 
     cur_studio = _ref(gallery.get("studio"))
     new_studio = source.get("studio")
