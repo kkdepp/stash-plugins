@@ -10,6 +10,7 @@ Plugins for [Stash](https://github.com/stashapp/stash), tested on **Stash v0.31.
 | [sceneDuplicateTweak](plugins/sceneDuplicateTweak/) | Quality score badges, a file path filter and a "Hide re-releases" switch in the Duplicate Checker (replaces videoQualityScorer). |
 | [Preview Loop](plugins/preview-loop/) | Loops a scene's generated preview on the scene page, in the scraper dialog and in the merge dialog (side by side, with Play both). |
 | [File Distribution Chart](plugins/file-distribution/) | A bar chart of where the files of the current Scenes or Galleries list live on disk, with drill-down by folder, sort by count or size, and a click to filter the list to a path. |
+| [Flexible Date Input](plugins/flexible-date-input/) | Date boxes accept any separator (2021.03.05, 2021/03/05, 2021 03 05, 20210305) and turn it into Stash's YYYY-MM-DD as you type or paste. |
 | [kkdepp_lib](plugins/kkdepp_lib/) | Shared code used by the plugins above. Installed automatically with them. |
 
 ## Install from Stash (recommended)
