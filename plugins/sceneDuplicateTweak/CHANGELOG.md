@@ -1,5 +1,11 @@
 # Changelog — sceneDuplicateTweak
 
+## 1.0.1 — 2026-12-16
+
+### Fixed
+- **Hide re-releases** stopped working ("Could not load the stash IDs") as soon as a scene still listed on the
+  page had been deleted or merged. Such scenes are now skipped and the other groups are checked as usual.
+
 ## 1.0.0 — 2026-12-07
 
 First release. Replaces `videoQualityScorer` (1.0.3), with the same quality score badges, path filter and

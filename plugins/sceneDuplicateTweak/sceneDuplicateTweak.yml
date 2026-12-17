@@ -1,6 +1,6 @@
 name: sceneDuplicateTweak
 description: Duplicate Checker tweaks. Scores the visual quality of duplicate scenes (bitrate targets + resolution weighting, shown as badges), filters the displayed groups by file path, and can hide re-releases (groups whose scenes are linked to different StashDB scenes).
-version: 1.0.0
+version: 1.0.1
 url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/sceneDuplicateTweak
 
 ui:

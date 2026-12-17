@@ -475,10 +475,14 @@
     return true;
   }
 
-  const STASH_IDS_QUERY =
-    "query SdtSceneStashIds($ids: [ID!]) {" +
-    " findScenes(ids: $ids, filter: { per_page: -1 }) {" +
-    " scenes { id stash_ids { endpoint stash_id } } } }";
+  // One findScene per scene (aliases s0, s1...) rather than findScenes(ids:):
+  // findScenes fails the whole request when one of the ids no longer exists
+  // (a scene deleted or merged from this page stays listed until a reload),
+  // while findScene just returns null for it.
+  function stashIdsQuery(ids) {
+    const fields = ids.map((id, i) => ` s${i}: findScene(id: ${JSON.stringify(id)}) { id stash_ids { endpoint stash_id } }`);
+    return `query SdtSceneStashIds {${fields.join("")} }`;
+  }
 
   // Loads the stash IDs of the given scenes that are not known yet, then
   // re-applies the filters. One request per batch of unknown scenes.
@@ -490,12 +494,12 @@
       const resp = await fetch("/graphql", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ query: STASH_IDS_QUERY, variables: { ids: missing } }),
+        body: JSON.stringify({ query: stashIdsQuery(missing) }),
       });
       const data = await resp.json();
-      const scenes = data?.data?.findScenes?.scenes;
-      if (!resp.ok || !Array.isArray(scenes)) throw new Error("bad response");
-      scenes.forEach((s) => _stashIds.set(String(s.id), s.stash_ids || []));
+      const found = data?.data;
+      if (!resp.ok || !found || typeof found !== "object") throw new Error("bad response");
+      Object.values(found).forEach((s) => { if (s) _stashIds.set(String(s.id), s.stash_ids || []); });
       // Scenes missing from the answer (deleted meanwhile) never match
       missing.forEach((id) => { if (!_stashIds.has(id)) _stashIds.set(id, []); });
       _stashIdsError = false;
