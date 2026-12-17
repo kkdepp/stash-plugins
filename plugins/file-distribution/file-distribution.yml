@@ -1,13 +1,6 @@
 name: File Distribution Chart
-description: >
-  Displays an interactive horizontal bar chart of file distribution across
-  directories. Accessible via a toolbar button on the Scenes and
-  Galleries pages. Supports drill-down navigation, sorting by count or
-  total size, and breadcrumb navigation. Fully respects the current
-  filters of the page (all filtered items are fetched, not just the
-  current page). Zip galleries count as one file; folder galleries are
-  sized by their images.
-version: "1.3.0"
+description: Bar chart of where the files of the current Scenes or Galleries list live on disk. Drill down folder by folder, sort by file count, gallery count, image count or total size, and click a folder to filter the list to it. Zip galleries count as one file; folder galleries are sized by their images.
+version: "1.3.1"
 url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/file-distribution
 exec: []
 tasks: []

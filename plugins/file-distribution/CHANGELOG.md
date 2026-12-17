@@ -1,5 +1,11 @@
 # Changelog — file-distribution
 
+## 1.3.1 — 2026-12-17
+
+### Fixed
+- The plugin's description was empty in the plugin source (Settings → Plugins → Available Plugins). It now
+  says what the chart shows and how to use it.
+
 ## 1.3.0 — 2026-12-17
 
 ### Added

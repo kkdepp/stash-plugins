@@ -1,6 +1,6 @@
 /**
  * File Distribution Chart — Stash Plugin
- * Version: 1.3.0
+ * Version: 1.3.1
  *
  * Opens a modal from the Scenes or Galleries page toolbar displaying a
  * horizontal bar chart of file distribution across directories. Supports:
@@ -1730,7 +1730,7 @@
       checkHashAutoOpen();
     }
 
-    debug(`Plugin loaded — File Distribution Chart v1.3.0`);
+    debug(`Plugin loaded — File Distribution Chart v1.3.1`);
   }
 
   /* Run after DOM is ready */
