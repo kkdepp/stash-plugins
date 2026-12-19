@@ -355,7 +355,7 @@
     if (s2 && state.wizardStep === 2) s2.innerHTML = buildStep2Paths();
   }
 
-  // ── In Stash: scene / image files Stash knows under a path ───────────────────
+  // ── In Stash: scene / image / gallery files Stash knows under a path ─────────
   // Only exact folder-tree filters are used. In Stash 0.31.1, `path` INCLUDES splits the
   // value on spaces, findFolders ignores `files_filter` and findFiles ignores `file_filter`
   // when `ids` is given (see docs/stash-api-notes.md).
@@ -369,6 +369,15 @@
   function knownFilter(extra) {
     return '{' + extra + ',scene_count:{value:0,modifier:GREATER_THAN},OR:{' + extra +
       ',image_count:{value:0,modifier:GREATER_THAN}}}';
+  }
+
+  // Same, plus "gallery file" (a zip imported as a gallery). Only for the files listed in a folder:
+  // in sizes and folder counts the zip's images are already counted (Stash files them under a
+  // folder named after the zip), so counting the zip too would count its bytes twice.
+  function knownOrGalleryFilter(extra) {
+    return '{' + extra + ',scene_count:{value:0,modifier:GREATER_THAN},OR:{' + extra +
+      ',image_count:{value:0,modifier:GREATER_THAN},OR:{' + extra +
+      ',gallery_count:{value:0,modifier:GREATER_THAN}}}}';
   }
 
   // Files in these folders (depth 0) or anywhere below them (depth -1)
@@ -443,7 +452,7 @@
     function checkFiles(folderId) {
       if (!files.length) return Promise.resolve();
       if (!folderId) { set(files, false); return Promise.resolve(); }
-      return gql('{f:findFiles(file_filter:' + knownFilter(underFolders([folderId], 0)) +
+      return gql('{f:findFiles(file_filter:' + knownOrGalleryFilter(underFolders([folderId], 0)) +
         ',filter:{per_page:-1}){files{path}}}').then(function (d) {
         var hit = {};
         d.f.files.forEach(function (x) { hit[x.path] = true; });

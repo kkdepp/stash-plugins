@@ -3,6 +3,12 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of
 `task_scheduler.yml` and the git tag `task_scheduler-vX.Y.Z`.
 
+## 1.11.1 — 2026-12-19
+
+### Fixed
+- Path browser: zip files imported as galleries now show **Yes** in the "In Stash" column, and the "In Stash"
+  filter no longer lists them as missing. Before, only scene and image files were recognized there.
+
 ## 1.11.0 — 2026-10-27
 
 ### Changed
