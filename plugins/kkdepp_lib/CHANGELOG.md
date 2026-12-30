@@ -3,6 +3,12 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `kkdepp_lib.yml`
 and the git tag `kkdepp_lib-vX.Y.Z`.
 
+## 1.2.0 — 2026-12-30
+
+### Added
+- `quality-score.js`: the video quality score (bitrate, codec, resolution) used to compare duplicates, shared so that
+  every plugin gives the same result. First used by Filtered Duplicate Checker.
+
 ## 1.1.0 — 2026-10-27
 
 ### Added
