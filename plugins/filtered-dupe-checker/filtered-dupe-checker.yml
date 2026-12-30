@@ -1,0 +1,17 @@
+name: Filtered Duplicate Checker
+# requires: kkdepp_lib
+description: Duplicate checker limited to the scenes of the current list. A Dupes button on any Scenes list opens a new tab with the duplicate groups found among the filtered scenes, a phash distance slider, a maximum duration difference and a quality score.
+version: "1.0.3"
+url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/filtered-dupe-checker
+ui:
+  requires:
+    - kkdepp_lib
+  javascript:
+    - filtered-dupe-checker.js
+  css:
+    - filtered-dupe-checker.css
+settings:
+  allow_changes:
+    displayName: "Allow Delete and Merge"
+    description: "Off (default): the results are read-only. On: the Delete and Merge buttons open Stash's own dialogs, which ask for confirmation."
+    type: BOOLEAN
