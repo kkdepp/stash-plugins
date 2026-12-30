@@ -1,5 +1,14 @@
 # Changelog — filtered-dupe-checker
 
+## 1.1.0 — 2026-12-30
+
+### Added
+- **Search the whole library** option on the results page, off by default: shows the groups where at least one scene is
+  in the filter, wherever the others are. Those that the filter excludes are marked **Not in the filter**.
+
+### Changed
+- Large lists are read faster: three pages of scenes at a time.
+
 ## 1.0.3 — 2026-12-30
 
 ### Changed

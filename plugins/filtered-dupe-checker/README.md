@@ -8,16 +8,18 @@ list you are viewing, with adjustable thresholds and a quality score.
 Filter a Scenes list as usual (also on the Scenes tab of a performer, studio, tag or group), then click **Dupes** in its
 toolbar. The results open in a new tab.
 
-- **Only the filtered scenes are compared with each other.** A duplicate that the filter excludes is not shown. All
-  pages of the list are included, not just the one on screen.
+- **Only the filtered scenes are compared with each other** by default. A duplicate that the filter excludes is not
+  shown. All pages of the list are included, not just the one on screen.
+- **Search the whole library** (off by default): shows the groups where **at least one** scene is in the filter. The
+  others can be anywhere in the library; those that the filter excludes are marked **Not in the filter**.
 - **Phash distance** (slider, 0 to 15): 0 finds identical phashes; higher values also find less similar scenes.
   Stash's own checker stops at 10: above that, expect groups of unrelated scenes.
 - **Max duration difference** in seconds, or **Any**. Default: 1 second.
-- The results update when a threshold changes. Thresholds are kept in the tab's address, so a refresh or a
+- The results update when a threshold changes. Thresholds and the library option are kept in the tab's address, so a refresh or a
   bookmark finds them again.
 
 Links are transitive, as in Stash: if A matches B and B matches C, the three are in one group. With a high distance,
-check that all scenes of a group really are the same. A scene with several files matches through any of them; the
+check that all scenes of a group really are the same. Two scenes that are both outside the filter are never linked. A scene with several files matches through any of them; the
 table shows its first file, as Stash does.
 
 Scenes without a phash cannot be compared; the page counts them.
@@ -42,6 +44,8 @@ none is checked.
 
 - Large lists are read in pages of 1000 scenes. **Any** duration compares every pair, which can take a while on a
   list of 100,000 scenes; a duration limit is much faster.
+- **Search the whole library** reads the phashes of all scenes when it is turned on, when the tab is refreshed, after a
+  merge and on **Reload**.
 - The list is read when the tab opens. Click **Reload** after changing scenes elsewhere.
 
 ## Requirements

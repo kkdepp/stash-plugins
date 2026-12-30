@@ -2,13 +2,14 @@
  * Filtered Duplicate Checker — Stash plugin
  *
  * A "Dupes" button on every Scenes list opens a new tab (route /filtered-dupes) listing the duplicate
- * groups found among the scenes of that list only.
+ * groups found among the scenes of that list only or, with "Search the whole library", the groups that contain at
+ * least one of them.
  *
  * - The filter is the one Stash itself applied (ListFilterModel given to the patchable SceneList component),
  *   not a reading of the page URL: every criterion is kept, including the implicit performer / studio / tag /
  *   group of a sub-page.
- * - The comparison runs in the browser on the phashes and durations of the filtered scenes, so the thresholds
- *   apply at once, and the search text (which findDuplicateScenes cannot filter on) is honoured.
+ * - The comparison runs in the browser on the phashes and durations of the scenes, so the thresholds apply at
+ *   once, and the search text (which findDuplicateScenes cannot filter on) is honoured.
  */
 (function () {
   'use strict';
@@ -21,7 +22,8 @@
   const BUTTON_ID = 'fdupe-open-button';
   const SCORE_SETTINGS_FROM = 'sceneDuplicateTweak';
 
-  const FETCH_PAGE = 1000;       // scenes per request while reading phashes
+  const FETCH_PAGE = 1000;       // scenes per request while reading ids and phashes
+  const FETCH_PARALLEL = 3;      // requests at the same time while doing so
   const DETAILS_PAGE = 200;      // scenes per request while reading the displayed rows
   const MAX_DISTANCE = 15;       // Stash's own checker stops at 10 ("Low" accuracy)
   const DEFAULT_DURATION = 1;    // seconds, as in Stash's own checker
@@ -33,6 +35,7 @@
     buttonTitle: 'Find duplicates among the scenes of this list (new tab)',
     buttonWait: 'The list is still loading',
     heading: 'Duplicates in the filtered scenes',
+    headingWide: 'Duplicates of the filtered scenes in the whole library',
     noFilter: 'No list was given. Open this page with the Dupes button of a Scenes list.',
     allScenes: 'No filter: all scenes',
     search: 'Search',
@@ -43,10 +46,13 @@
     duration: 'Max duration difference',
     seconds: 's',
     any: 'Any',
+    wide: 'Search the whole library',
+    wideHelp: 'Off: all the scenes of a group are in the filter. On: at least one is, the others can be anywhere in the library.',
     reload: 'Reload',
-    reading: (n, total) => `Reading scenes: ${n} / ${total}`,
+    readingList: (n, total) => `Reading the filtered scenes: ${n} / ${total}`,
+    readingLibrary: (n, total) => `Reading the library: ${n} / ${total}`,
     comparing: (pct) => `Comparing: ${pct}%`,
-    summary: (groups, scenes, total) => `${groups} group${groups === 1 ? '' : 's'} (${scenes} scenes) among ${total} filtered scenes`,
+    summary: (groups, scenes, total) => `${groups} group${groups === 1 ? '' : 's'} (${scenes} scenes), ${total} filtered scene${total === 1 ? '' : 's'}`,
     noPhash: (n) => `${n} filtered scene${n === 1 ? ' has' : 's have'} no phash and cannot be compared. Run the phash generation task.`,
     none: 'No duplicates found with these thresholds.',
     readOnly: 'Read-only: turn on "Allow Delete and Merge" in Settings > Plugins to use this.',
@@ -65,6 +71,8 @@
     columns: ['', '', 'Details', '', 'Duration', 'File size', 'Resolution', 'Bitrate', 'Video codec', 'Quality score', 'Actions'],
     ratings: { best: '✅ Best', equal: '⚠️ ~Equal', lower: '❌ Lower' },
     select: 'Select scene',
+    outside: 'Not in the filter',
+    outsideHelp: 'This scene is not in the filtered list. It is shown because it matches a scene that is.',
   };
 
   const api = window.PluginApi;
@@ -93,9 +101,11 @@
 
   /**
    * Group scenes the way Stash does: two scenes are linked when one file of each is within both thresholds
-   * (an unknown duration never excludes a pair), and links are transitive.
+   * (an unknown duration never excludes a pair), and links are transitive. Two scenes that are both outside the
+   * filtered list are never linked, so every group has a filtered scene, and every other scene matches one.
    *
-   * scenes: [{ id, files: [{ phash: [high, low], duration }] }]; maxDuration: seconds, or null for any.
+   * scenes: [{ id, outside, files: [{ phash: [high, low], duration }] }]; outside: true when not in the filtered
+   * list; maxDuration: seconds, or null for any.
    * control: { cancelled(), progress(percent) }. Resolves to [[id, ...], ...], or null when cancelled.
    */
   async function findGroups(scenes, distance, maxDuration, control = {}) {
@@ -108,6 +118,8 @@
     const low = Int32Array.from(files, (f) => f.phash[1]);
     const duration = Float64Array.from(files, (f) => f.duration);
     const owner = Int32Array.from(files, (f) => f.index);
+    const outside = Uint8Array.from(files, (f) => (scenes[f.index].outside ? 1 : 0));
+    const inside = Int32Array.from(files.keys()).filter((i) => !outside[i]);
 
     const parent = Int32Array.from(scenes, (_, i) => i);
     const root = (i) => {
@@ -118,20 +130,30 @@
       return i;
     };
 
+    const compare = (i, j) => {
+      const d = popcount(high[i] ^ high[j]);
+      if (d <= distance && d + popcount(low[i] ^ low[j]) <= distance) {
+        const a = root(owner[i]);
+        const b = root(owner[j]);
+        if (a !== b) parent[Math.max(a, b)] = Math.min(a, b);
+      }
+    };
+
     let sliceStart = performance.now();
     let budget = 0;
+    let nextInside = 0;   // position in inside of the first filtered file after i
     for (let i = 0; i < n; i++) {
       const limit = maxDuration === null || duration[i] <= 0 ? Infinity : duration[i] + maxDuration + 1e-9;
-      let j = i + 1;
-      for (; j < n && duration[j] <= limit; j++) {
-        const d = popcount(high[i] ^ high[j]);
-        if (d <= distance && d + popcount(low[i] ^ low[j]) <= distance) {
-          const a = root(owner[i]);
-          const b = root(owner[j]);
-          if (a !== b) parent[Math.max(a, b)] = Math.min(a, b);
-        }
+      if (outside[i]) {
+        let k = nextInside;
+        for (; k < inside.length && duration[inside[k]] <= limit; k++) compare(i, inside[k]);
+        budget += k - nextInside + 1;
+      } else {
+        nextInside++;
+        let j = i + 1;
+        for (; j < n && duration[j] <= limit; j++) compare(i, j);
+        budget += j - i;
       }
-      budget += j - i;
       if (budget > 200000) {
         budget = 0;
         if (performance.now() - sliceStart > SLICE_MS) {
@@ -159,6 +181,11 @@
   // ── GraphQL ────────────────────────────────────────────────────────────────
 
   const Q_SETTINGS = Apollo.gql`query FilteredDupesSettings { configuration { plugins } }`;
+
+  const Q_IDS = Apollo.gql`
+    query FilteredDupesIds($filter: FindFilterType, $scene_filter: SceneFilterType) {
+      findScenes(filter: $filter, scene_filter: $scene_filter) { count scenes { id } }
+    }`;
 
   const Q_HASHES = Apollo.gql`
     query FilteredDupesHashes($filter: FindFilterType, $scene_filter: SceneFilterType) {
@@ -191,29 +218,64 @@
     return data;
   }
 
-  /** Phash, duration and size of every filtered scene, in pages. Returns null when cancelled. */
-  async function loadHashes(spec, control) {
-    const byId = new Map();
-    for (let page = 1; ; page++) {
-      const data = await runQuery(Q_HASHES, {
-        filter: { q: spec.q || undefined, page, per_page: FETCH_PAGE, sort: 'id', direction: 'ASC' },
-        scene_filter: spec.scene_filter,
-      });
-      if (control.cancelled()) return null;
-      const { count, scenes } = data.findScenes;
-      for (const scene of scenes) {
-        const files = [];
-        let size = 0;
-        for (const f of scene.files) {
-          size += Number(f.size) || 0;
-          const phash = parsePhash(f.fingerprint);
-          if (phash) files.push({ phash, duration: f.duration });
+  /** Every scene of a findScenes query, read in pages. Returns null when cancelled. */
+  async function readScenes(query, { q, scene_filter }, cancelled, progress) {
+    const readPage = async (page) => {
+      const filter = { q: q || undefined, page, per_page: FETCH_PAGE, sort: 'id', direction: 'ASC' };
+      return (await runQuery(query, { filter, scene_filter })).findScenes;
+    };
+    const first = await readPage(1);
+    const pages = [first.scenes];
+    const last = Math.ceil(first.count / FETCH_PAGE);
+    let read = first.scenes.length;
+    let next = 2;
+    let failed = false;
+    if (!cancelled()) progress(read, first.count);
+    const worker = async () => {
+      while (next <= last && !failed && !cancelled()) {
+        const page = next++;
+        try {
+          const { scenes } = await readPage(page);
+          pages[page - 1] = scenes;
+          read += scenes.length;
+        } catch (e) {
+          failed = true;
+          throw e;
         }
-        byId.set(scene.id, { id: scene.id, size, files });
+        if (!cancelled()) progress(read, first.count);
       }
-      control.progress(Math.min(page * FETCH_PAGE, count), count);
-      if (scenes.length < FETCH_PAGE || page * FETCH_PAGE >= count) return [...byId.values()];
+    };
+    await Promise.all(Array.from({ length: FETCH_PARALLEL }, worker));
+    return cancelled() ? null : pages.flat();
+  }
+
+  /**
+   * Phash, duration and size of the filtered scenes or, when wide, of the whole library with the scenes that are
+   * not in the filtered list marked as outside. Empty when the list is; null when cancelled.
+   */
+  async function loadScenes(spec, wide, { cancelled, status }) {
+    let listed = null;   // ids of the filtered scenes, null when no scene can be outside
+    if (wide && (spec.q || Object.keys(spec.scene_filter).length)) {
+      const list = await readScenes(Q_IDS, spec, cancelled, (n, total) => status(TEXT.readingList(n, total)));
+      if (!list) return null;
+      if (!list.length) return [];
+      listed = new Set(list.map((s) => s.id));
     }
+    const reading = listed ? TEXT.readingLibrary : TEXT.readingList;
+    const found = await readScenes(Q_HASHES, listed ? {} : spec, cancelled, (n, total) => status(reading(n, total)));
+    if (!found) return null;
+    const byId = new Map();   // a scene can come twice when others are deleted or added meanwhile
+    for (const scene of found) {
+      const files = [];
+      let size = 0;
+      for (const f of scene.files) {
+        size += Number(f.size) || 0;
+        const phash = parsePhash(f.fingerprint);
+        if (phash) files.push({ phash, duration: f.duration });
+      }
+      byId.set(scene.id, { id: scene.id, size, files, outside: !!listed && !listed.has(scene.id) });
+    }
+    return [...byId.values()];
   }
 
   async function loadDetails(ids) {
@@ -348,14 +410,17 @@
       spec,
       distance: Math.min(MAX_DISTANCE, Math.max(0, distance || 0)),
       any: rawDuration === 'any',
+      wide: params.get('scope') === 'library',
       duration: duration >= 0 ? duration : DEFAULT_DURATION,
     };
   }
 
-  function writeUrl(distance, maxDuration) {
+  function writeUrl(distance, maxDuration, wide) {
     const url = new URL(window.location.href);
     url.searchParams.set('distance', String(distance));
     url.searchParams.set('duration', maxDuration === null ? 'any' : String(maxDuration));
+    if (wide) url.searchParams.set('scope', 'library');
+    else url.searchParams.delete('scope');
     window.history.replaceState(window.history.state, '', url);
   }
 
@@ -428,7 +493,7 @@
       : image;
   }
 
-  function SceneRow({ scene, rating, first, checked, onCheck, allowed, onDelete, onMerge }) {
+  function SceneRow({ scene, outside, rating, first, checked, onCheck, allowed, onDelete, onMerge }) {
     const file = scene.files[0];
     const action = { size: 'sm', disabled: !allowed, title: allowed ? undefined : TEXT.readOnly };
     return h('tr', { className: `${first ? 'fdupe-first' : ''} ${checked ? 'fdupe-checked' : ''}` },
@@ -437,7 +502,8 @@
       })),
       h('td', null, h(Sprite, { scene })),
       h('td', { className: 'text-left' },
-        h('p', { className: 'fdupe-title' }, h(NewTabLink, { to: `/scenes/${scene.id}` }, sceneTitle(scene))),
+        h('p', { className: 'fdupe-title' }, h(NewTabLink, { to: `/scenes/${scene.id}` }, sceneTitle(scene)),
+          outside && h(Bootstrap.Badge, { variant: 'secondary', className: 'fdupe-outside', title: TEXT.outsideHelp }, TEXT.outside)),
         h('p', { className: 'fdupe-path' }, file?.path || '')),
       h('td', null, h(DetailIcons, { scene })),
       h('td', null, formatDuration(file?.duration)),
@@ -452,7 +518,7 @@
         h(Bootstrap.Button, { ...action, onClick: () => onMerge(scene) }, TEXT.merge)));
   }
 
-  function Thresholds({ distance, setDistance, duration, setDuration, any, setAny }) {
+  function Thresholds({ distance, setDistance, duration, setDuration, any, setAny, wide, setWide }) {
     return h('div', { className: 'fdupe-thresholds' },
       h('label', { title: TEXT.distanceHelp },
         h('span', null, TEXT.distance),
@@ -471,7 +537,10 @@
         h('span', null, TEXT.seconds)),
       h('label', null,
         h('input', { type: 'checkbox', checked: any, onChange: (e) => setAny(e.target.checked) }),
-        h('span', null, TEXT.any)));
+        h('span', null, TEXT.any)),
+      h('label', { title: TEXT.wideHelp },
+        h('input', { type: 'checkbox', className: 'fdupe-wide', checked: wide, onChange: (e) => setWide(e.target.checked) }),
+        h('span', null, TEXT.wide)));
   }
 
   function Pager({ page, pages, setPage, pageSize, setPageSize }) {
@@ -492,9 +561,10 @@
     const [distance, setDistance] = useState(initial.distance);
     const [duration, setDuration] = useState(String(initial.duration));
     const [any, setAny] = useState(initial.any);
+    const [wide, setWide] = useState(initial.wide);   // look for matches outside the filtered list too
     const [reloads, setReloads] = useState(0);
     const [settings, setSettings] = useState({ loaded: false, allowed: false, score: null });
-    const [scenes, setScenes] = useState(null);       // phash data of the filtered scenes
+    const [scenes, setScenes] = useState(null);       // phash data of the compared scenes
     const [groups, setGroups] = useState(null);       // [[scene id, ...], ...], largest total size first
     const [details, setDetails] = useState(new Map());
     const [page, setPage] = useState(1);
@@ -534,31 +604,28 @@
       }).catch(fail);
     }, []);
 
-    // Read the filtered scenes
+    // Read the scenes to compare
     useEffect(() => {
       if (!spec) return undefined;
       let cancelled = false;
       setError('');
       setScenes(null);
       setGroups(null);
-      setStatus(TEXT.reading(0, '…'));
-      loadHashes(spec, {
-        cancelled: () => cancelled,
-        progress: (n, total) => setStatus(TEXT.reading(n, total)),
-      }).then((result) => {
+      setStatus(TEXT.readingList(0, '…'));
+      loadScenes(spec, wide, { cancelled: () => cancelled, status: setStatus }).then((result) => {
         if (cancelled || !result) return;
         setStatus('');
         setScenes(result);
       }).catch((e) => { if (!cancelled) fail(e); });
       return () => { cancelled = true; };
-    }, [spec, reloads]);
+    }, [spec, wide, reloads]);
 
     // Compare them, again at each threshold change
     useEffect(() => {
       if (!scenes) return undefined;
       let cancelled = false;
       const timer = setTimeout(async () => {
-        writeUrl(distance, maxDuration);
+        writeUrl(distance, maxDuration, wide);
         try {
           const found = await findGroups(scenes.filter((s) => s.files.length), distance, maxDuration, {
             cancelled: () => cancelled,
@@ -579,7 +646,7 @@
         cancelled = true;
         clearTimeout(timer);
       };
-    }, [scenes, distance, maxDuration]);
+    }, [scenes, distance, maxDuration, wide]);
 
     const pages = Math.max(1, Math.ceil((groups?.length || 0) / pageSize));
     const current = Math.min(page, pages);
@@ -597,6 +664,15 @@
         .catch((e) => { if (!cancelled) fail(e); });
       return () => { cancelled = true; };
     }, [shown]);
+
+    const { listed, missing, outside } = useMemo(() => {
+      const list = (scenes || []).filter((s) => !s.outside);
+      return {
+        listed: list.length,
+        missing: list.filter((s) => !s.files.length).length,
+        outside: new Set((scenes || []).filter((s) => s.outside).map((s) => s.id)),
+      };
+    }, [scenes]);
 
     if (!spec) return h('div', { className: 'fdupe-page' }, h('p', { className: 'lead' }, TEXT.noFilter));
 
@@ -636,7 +712,6 @@
 
     const allowed = settings.allowed && !!dialogs?.Delete && !!dialogs?.Merge;
     const selected = [...checked].map((id) => details.get(id)).filter(Boolean);
-    const missing = scenes ? scenes.filter((s) => !s.files.length).length : 0;
     const labels = [...(spec.q ? [`${TEXT.search}: ${spec.q}`] : []), ...spec.labels];
     const pager = groups?.length > 0 && h(Pager, { page: current, pages, setPage: changePage, pageSize, setPageSize: changePageSize });
 
@@ -652,7 +727,7 @@
         .map((scene, i) => ({ scene, rating: ratings[i] }))
         .sort((a, b) => (b.rating?.score || 0) - (a.rating?.score || 0))
         .map(({ scene, rating }, i) => h(SceneRow, {
-          key: scene.id, scene, rating, first: i === 0, checked: checked.has(scene.id), onCheck: check,
+          key: scene.id, scene, outside: outside.has(scene.id), rating, first: i === 0, checked: checked.has(scene.id), onCheck: check,
           allowed, onDelete: setDeleting, onMerge: (s) => startMerge(group, s),
         }));
     });
@@ -660,12 +735,12 @@
     return h('div', { className: 'fdupe-page' },
       deleting && h(dialogs.Delete, { selected: deleting, onClose: onDeleted }),
       merging && h(dialogs.Merge, { show: true, scenes: merging, onClose: onMerged }),
-      h('h4', null, TEXT.heading),
+      h('h4', null, wide ? TEXT.headingWide : TEXT.heading),
       h('div', { className: 'fdupe-labels' }, (labels.length ? labels : [TEXT.allScenes]).map((label, i) =>
         h(Bootstrap.Badge, { key: i, variant: 'secondary' }, label))),
-      h(Thresholds, { distance, setDistance, duration, setDuration, any, setAny }),
+      h(Thresholds, { distance, setDistance, duration, setDuration, any, setAny, wide, setWide }),
       h('div', { className: 'fdupe-bar' },
-        h('strong', { role: 'status' }, status || (groups && TEXT.summary(groups.length, groups.flat().length, scenes?.length ?? 0))),
+        h('strong', { role: 'status' }, status || (groups && TEXT.summary(groups.length, groups.flat().length, listed))),
         h(Bootstrap.Button, { size: 'sm', variant: 'secondary', onClick: () => setReloads((n) => n + 1) }, TEXT.reload),
         checked.size > 0 && h(Bootstrap.Button, {
           size: 'sm', variant: 'danger', disabled: !allowed, title: allowed ? undefined : TEXT.readOnly,
