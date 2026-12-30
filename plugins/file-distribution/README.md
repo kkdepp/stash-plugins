@@ -6,7 +6,7 @@ chart: one bar per library folder, then per sub-folder as you drill down.
 ## Use
 
 A **Files** button is added to the toolbar of the Scenes and Galleries pages (also on the Scenes and
-Galleries tabs of a performer, studio or tag). It opens the chart for the list as currently filtered.
+Galleries tabs of a performer, studio or tag, and the Scenes tab of a group). It opens the chart for the list as currently filtered.
 
 - **Click a bar** to drill down into that folder; the breadcrumb goes back up.
 - **Click a label** to open the list filtered to that path (current filters kept).
@@ -28,8 +28,9 @@ Each gallery counts once. Metrics: **Galleries**, **Images**, **Total Size**.
   also contains other galleries, its own images show as an `(images of this gallery)` entry inside it.
 - Galleries without a file or folder (created by hand) are not charted; the summary line counts them.
 
-Galleries and folder-gallery images are fetched in pages of 1000, with a progress counter, so that large
-libraries do not load Stash's memory at once. Sizing many folder galleries can take some seconds.
+Scenes, galleries and folder-gallery images are fetched in batches of 1000, with a progress counter, so that large
+libraries do not load Stash's memory at once. The chart always covers the whole filtered list, not just the page on
+screen. Sizing many folder galleries can take some seconds.
 
 ## Install
 

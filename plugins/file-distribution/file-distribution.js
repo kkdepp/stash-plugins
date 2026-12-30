@@ -1,16 +1,17 @@
 /**
  * File Distribution Chart — Stash Plugin
- * Version: 1.3.1
+ * Version: 1.4.0
  *
  * Opens a modal from the Scenes or Galleries page toolbar displaying a
  * horizontal bar chart of file distribution across directories. Supports:
  *   - Sorting by file count or total size (dropdown)
  *   - Drill-down navigation into subdirectories (click a bar)
  *   - Breadcrumb navigation bar to go back up the tree
- *   - Full scene / gallery filter propagation from the current URL
+ *   - Uses the filter Stash itself applied to the list (every criterion, sub-pages included)
  *   - Scenes with multiple files (all file paths are counted individually)
  *   - Galleries: a zip gallery is one file (its zip); a folder gallery is one
- *     item whose size is the sum of its images, fetched in pages
+ *     item whose size is the sum of its images
+ *   - Everything is fetched in pages, to spare Stash's memory
  *   - Uses the current browser session (credentials: 'include')
  */
 
@@ -69,22 +70,6 @@
       .replace(/>/g, '&gt;').replace(/"/g, '&quot;');
   }
 
-  /**
-   * Which list page are we on? 'scenes' | 'galleries' | null.
-   * /scenes, /galleries, and the performer / studio / tag sub-pages
-   * (/performers/<id>/scenes, /studios/<id>/galleries...).
-   */
-  function pageKind() {
-    const p = window.location.pathname;
-    const m = p.match(/^\/(scenes|galleries)$/)
-      || p.match(/^\/(?:performers|studios|tags)\/[^/]+\/(scenes|galleries)$/);
-    return m ? m[1] : null;
-  }
-
-  function isListPage() {
-    return pageKind() !== null;
-  }
-
   // ============================================================
   // GRAPHQL CLIENT
   // ============================================================
@@ -127,7 +112,7 @@
     }
   `;
 
-  // Galleries and folder-gallery images are fetched in pages: asking Stash
+  // Scenes, galleries and images are fetched in pages: asking Stash
   // for everything at once can exhaust its memory on large libraries.
   const PAGE_SIZE = 1000;
 
@@ -160,351 +145,58 @@
     }
   `;
 
-  // Entity name lookups for performer/studio/tag implicit filters
-  const Q_PERFORMER_NAME = `query FDC_Performer($id:ID!){ findPerformer(id:$id){ name } }`;
-  const Q_STUDIO_NAME    = `query FDC_Studio($id:ID!){    findStudio(id:$id){    name } }`;
-  const Q_TAG_NAME       = `query FDC_Tag($id:ID!){       findTag(id:$id){       name } }`;
-
   // ============================================================
-  // URL FILTER PARSING
+  // CURRENT LIST AND ITS FILTER
   //
-  // Stash encodes scene filters in the URL as:
-  //   ?q=<text>&c=[{type, value, modifier}, ...]&sortby=...
-  //
-  // We reconstruct the GraphQL variables from these parameters so
-  // the chart always mirrors what is visible on the Scenes page.
+  // Stash hands the filter it applied (ListFilterModel) to its patchable
+  // SceneList / GalleryList components. It is used as is, never rebuilt
+  // from the URL: no criterion can be missed, and the performer, studio,
+  // tag or group of a sub-page is already part of it.
   // ============================================================
 
-  function buildIntInput(value, modifier) {
-    // IS_NULL / NOT_NULL need no meaningful value
-    if (modifier === 'IS_NULL' || modifier === 'NOT_NULL') {
-      return { value: 0, modifier };
-    }
-    if (['BETWEEN', 'NOT_BETWEEN'].includes(modifier)) {
-      return {
-        value:  parseInt(String(value?.value  ?? value), 10),
-        value2: parseInt(String(value?.value2 ?? 0),     10),
-        modifier,
-      };
-    }
-    return { value: parseInt(String(value?.value ?? value), 10), modifier };
-  }
+  let currentList = null; // { kind, filter, intl } of the list on screen, or null
 
-  function applyCriterion(type, value, modifier, sf, kind) {
-    try {
-      switch (type) {
-        // ── String criteria ──────────────────────────────────
-        case 'path': case 'title': case 'url': case 'details':
-        case 'scene_code': case 'code':
-        case 'video_codec': case 'audio_codec':
-        case 'director': case 'oshash': case 'checksum': case 'phash':
-        case 'performer_race': case 'captions': case 'photographer':
-          // IS_NULL / NOT_NULL: send empty string (Stash ignores value then)
-          // Scenes call the code field scene_code, galleries call it code.
-          sf[type === 'code' && kind !== 'galleries' ? 'scene_code' : type] = {
-            value:    (modifier === 'IS_NULL' || modifier === 'NOT_NULL')
-                        ? ''
-                        : (value?.value ?? value ?? ''),
-            modifier,
+  function trackLists() {
+    const api = window.PluginApi;
+    const Intl = api?.libraries?.Intl;
+    if (!api?.React || !api.patch?.before || !Intl) {
+      console.warn(`${LOG} This version of Stash has no PluginApi.patch: plugin not started.`);
+      return false;
+    }
+    const track = (component, kind) => {
+      // Runs inside the component's render, so hooks are allowed. The list is
+      // only mounted once its results are loaded: the effect's cleanup makes
+      // sure that the filter of a previous list is never used.
+      api.patch.before(component, function (props, ...rest) {
+        const intl = Intl.useIntl();
+        api.React.useEffect(() => {
+          const mine = { kind, filter: props.filter, intl };
+          currentList = mine;
+          onListChange();
+          return () => {
+            if (currentList === mine) currentList = null;
+            onListChange();
           };
-          break;
-
-        // ── Bare string (no wrapper object) ──────────────────
-        case 'has_markers': case 'is_missing': case 'has_chapters':
-          sf[type] = String(value?.value ?? value ?? '');
-          break;
-
-        // ── Boolean criteria ─────────────────────────────────
-        // In Stash v0.27+ the value is wrapped: { value: true }
-        case 'organized': case 'interactive': case 'performer_favorite':
-        case 'is_zip': {
-          const bv = value?.value ?? value;
-          sf[type] = bv === true || bv === 'true' || bv === 1;
-          break;
-        }
-
-        // ── Integer criteria ─────────────────────────────────
-        case 'rating100':   case 'o_counter':  case 'interactive_speed':
-        case 'performer_count': case 'tag_count': case 'file_count':
-        case 'play_count':  case 'marker_count': case 'framerate':
-        case 'performer_age': case 'duration': case 'play_duration':
-        case 'resume_time': case 'image_count':
-          sf[type] = buildIntInput(value, modifier);
-          break;
-        case 'bitrate':
-          sf.bit_rate = buildIntInput(value, modifier);
-          break;
-
-        // ── Date / timestamp criteria ────────────────────────
-        case 'date': case 'created_at': case 'updated_at': case 'last_played_at':
-          sf[type] = {
-            value:    (modifier === 'IS_NULL' || modifier === 'NOT_NULL')
-                        ? ''
-                        : (value?.value ?? value ?? ''),
-            modifier,
-          };
-          break;
-
-        // ── Resolution ───────────────────────────────────────
-        case 'resolution': case 'average_resolution':
-          sf[type] = { value: value?.value ?? value, modifier };
-          break;
-
-        // ── PHash distance ───────────────────────────────────
-        case 'phash_distance':
-          sf.phash_distance = {
-            value:    (modifier === 'IS_NULL' || modifier === 'NOT_NULL')
-                        ? 0
-                        : parseInt(String(value?.value ?? value ?? 0), 10),
-            distance: parseInt(String(value?.distance ?? 0), 10),
-            modifier,
-          };
-          break;
-
-        // ── Hierarchy multi-criteria (studios, tags, performer_tags) ─
-        case 'studios': case 'tags': case 'performer_tags':
-          if (modifier === 'IS_NULL' || modifier === 'NOT_NULL') {
-            sf[type] = { value: [], modifier, depth: 0 };
-          } else if (value?.items?.length) {
-            sf[type] = {
-              value:    value.items.map(i => i.id),
-              modifier: modifier || 'INCLUDES',
-              depth:    value.depth ?? 0,
-            };
-          }
-          break;
-
-        // ── Multi-criteria (performers, movies, galleries) ───
-        case 'performers': case 'movies': case 'galleries': case 'scenes':
-          if (modifier === 'IS_NULL' || modifier === 'NOT_NULL') {
-            sf[type] = { value: [], modifier };
-          } else if (value?.items?.length || value?.excluded?.length) {
-            const entry = {
-              value:    (value.items || []).map(i => i.id),
-              modifier: modifier || 'INCLUDES',
-            };
-            if (value.excluded?.length) {
-              entry.excludes = value.excluded.map(i => i.id);
-            }
-            sf[type] = entry;
-          }
-          break;
-
-        // ── Stash ID endpoint ────────────────────────────────
-        case 'stash_id_endpoint':
-          sf[type] = {
-            endpoint: value?.endpoint || '',
-            stash_id: value?.stash_id || '',
-            modifier: modifier || 'IS_NULL',
-          };
-          break;
-
-        default:
-          console.warn(`${LOG} Ignoring unsupported criterion type: "${type}"`);
-      }
-    } catch (e) {
-      console.warn(`${LOG} Could not apply criterion "${type}":`, e);
-    }
+        }, [props.filter, intl]);
+        return [props, ...rest];
+      });
+    };
+    track('SceneList', 'scenes');
+    track('GalleryList', 'galleries');
+    return true;
   }
 
-  // ============================================================
-  // FILTER SUMMARY  (human-readable header badges)
-  // ============================================================
-
-  const CRITERION_LABELS = {
-    performers: 'Performers', tags: 'Tags', studios: 'Studio',
-    movies: 'Movies', galleries: 'Galleries',
-    performer_tags: 'Performer tags',
-    organized: 'Organized', interactive: 'Interactive',
-    performer_favorite: 'Favorite performer',
-    rating100: 'Rating', o_counter: 'O-Count',
-    play_count: 'Play count', play_duration: 'Play duration',
-    duration: 'Duration', file_count: 'File count',
-    performer_count: 'Performer count', tag_count: 'Tag count',
-    framerate: 'Framerate', bitrate: 'Bitrate',
-    resolution: 'Resolution', path: 'Path', title: 'Title',
-    url: 'URL', scene_code: 'Scene code', code: 'Scene code',
-    details: 'Details', director: 'Director',
-    date: 'Date', created_at: 'Created', updated_at: 'Updated',
-    last_played_at: 'Last played', has_markers: 'Markers',
-    is_missing: 'Missing', video_codec: 'Video codec',
-    audio_codec: 'Audio codec', performer_age: 'Performer age',
-    resume_time: 'Resume time', performer_race: 'Performer race',
-    phash_distance: 'PHash distance',
-    oshash: 'OSHash', checksum: 'Checksum', phash: 'PHash',
-    captions: 'Captions', stash_id_endpoint: 'Stash ID',
-    interactive_speed: 'Interactive speed',
-    image_count: 'Image count', average_resolution: 'Resolution',
-    has_chapters: 'Chapters', photographer: 'Photographer',
-    scenes: 'Scenes', is_zip: 'Zip',
-  };
-
-  const MODIFIER_LABELS = {
-    INCLUDES: '∋', INCLUDES_ALL: '∋ all', EXCLUDES: '∌',
-    EQUALS: '=', NOT_EQUALS: '≠',
-    GREATER_THAN: '>', LESS_THAN: '<',
-    BETWEEN: '↔', NOT_BETWEEN: '↮',
-    IS_NULL: 'missing', NOT_NULL: 'present',
-    MATCHES_REGEX: '~', NOT_MATCHES_REGEX: '!~',
-  };
-
-  /** Build a short human-readable string for one criterion. */
-  function describeCriterion(type, value, modifier) {
-    const label = CRITERION_LABELS[type] || type;
-    const mod   = MODIFIER_LABELS[modifier] || modifier || '';
-
-    // Boolean
-    if (typeof value === 'boolean' || value === 'true' || value === 'false') {
-      return value === true || value === 'true' ? label : `Not ${label}`;
-    }
-    // Items list (performers, tags, studios…)
-    const items = value?.items || value?.value;
-    if (Array.isArray(items) && items.length) {
-      const names = items.map(i => i.label || i.name || i.id).join(', ');
-      return `${label} ${mod} ${names}`.trim();
-    }
-    // Scalar value
-    const v = value?.value ?? value;
-    if (v !== undefined && v !== null && v !== '') {
-      const v2 = value?.value2;
-      const valStr = v2 !== undefined ? `${v} – ${v2}` : String(v);
-      return `${label} ${mod} ${valStr}`.trim();
-    }
-    return `${label} ${mod}`.trim();
-  }
-
-  /**
-   * When the plugin is opened from a performer/studio/tag scene sub-page
-   * (/performers/<id>/scenes, /studios/<id>/scenes, /tags/<id>/scenes),
-   * return an implicit scene filter for that entity so the chart only
-   * reflects scenes belonging to it — exactly like the page itself does.
-   */
-  function getImplicitFilter() {
-    const m = window.location.pathname.match(
-      /^\/(performers|studios|tags)\/([^/]+)\/(?:scenes|galleries)$/
-    );
-    if (!m) return null;
-
-    const section = m[1];
-    const id      = m[2];
-
-    if (section === 'performers') {
-      return {
-        type:         'performers',
-        filter:       { value: [id], modifier: 'INCLUDES' },
-        // URL criterion value shape Stash expects for multi-criteria
-        urlCriterion: { type: 'performers', modifier: 'INCLUDES',
-                        value: { items: [{ id }], excluded: [] } },
-        badge:        `Performer ID ${id}`,
-      };
-    }
-    if (section === 'studios') {
-      return {
-        type:         'studios',
-        filter:       { value: [id], modifier: 'INCLUDES', depth: 0 },
-        urlCriterion: { type: 'studios', modifier: 'INCLUDES',
-                        value: { items: [{ id }], excluded: [], depth: 0 } },
-        badge:        `Studio ID ${id}`,
-      };
-    }
-    if (section === 'tags') {
-      return {
-        type:         'tags',
-        filter:       { value: [id], modifier: 'INCLUDES', depth: 0 },
-        urlCriterion: { type: 'tags', modifier: 'INCLUDES',
-                        value: { items: [{ id }], excluded: [], depth: 0 } },
-        badge:        `Tag ID ${id}`,
-      };
-    }
-    return null;
-  }
-
-  /**
-   * Parse the current URL and return { filter, scene_filter } suitable
-   * for the findScenes GraphQL query.
-   * per_page: -1  →  Stash returns all results without pagination.
-   *
-   * Stash v0.31 encodes each criterion as a separate `c` URL parameter,
-   * using ( ) instead of { } for JSON objects (but keeping [ ] for arrays).
-   * Example: c=("type":"performers","modifier":"INCLUDES_ALL","value":(...))
-   */
-  function fixStashJson(s) {
-    // Replace ( → { and ) → } only when outside a JSON string value.
-    let out = '';
-    let inString = false;
-    for (let i = 0; i < s.length; i++) {
-      const ch = s[i];
-      if (ch === '"' && s[i - 1] !== '\\') inString = !inString;
-      if (!inString && ch === '(') out += '{';
-      else if (!inString && ch === ')') out += '}';
-      else out += ch;
-    }
-    return out;
-  }
-
-  function parseURLFilter(kind) {
-    const params     = new URLSearchParams(window.location.search);
-    const findFilter = { per_page: -1 };
-    const q          = params.get('q');
-    if (q) findFilter.q = q;
-
-    const sceneFilter = {};
-    // getAll handles multiple c= params (v0.31 style) AND the old single c= style
-    const cParams = params.getAll('c');
-    debug(`URL search:`, window.location.search);
-    debug(`Raw c params (${cParams.length}):`, cParams);
-
-    for (const raw of cParams) {
-      try {
-        const fixed  = fixStashJson(raw);
-        const parsed = JSON.parse(fixed);
-        debug(`Parsed criterion:`, parsed);
-
-        if (Array.isArray(parsed)) {
-          // Old format: c=[{type, value, modifier}, ...]
-          parsed.forEach(({ type, value, modifier }) =>
-            applyCriterion(type, value, modifier, sceneFilter, kind)
-          );
-        } else if (parsed && parsed.type) {
-          // New format (v0.31): each c is a single {type, value, modifier}
-          applyCriterion(parsed.type, parsed.value, parsed.modifier, sceneFilter, kind);
-        }
-      } catch (e) {
-        console.warn(`${LOG} Could not parse criterion '${raw}':`, e);
-      }
-    }
-
-    debug(`Filter built:`, JSON.stringify(sceneFilter));
-
-    // ── Implicit filter from the URL path (/performers/<id>/scenes etc.) ──
-    const implicit = getImplicitFilter();
-    if (implicit) {
-      // Only inject if the URL criteria didn't already set this type explicitly
-      if (!sceneFilter[implicit.type]) {
-        sceneFilter[implicit.type] = implicit.filter;
-        debug(`Implicit filter applied:`, implicit.type, implicit.filter);
-      }
-    }
-
-    const filterLabels = cParams.flatMap(raw => {
-      try {
-        const parsed = JSON.parse(fixStashJson(raw));
-        if (Array.isArray(parsed)) {
-          return parsed.map(c => describeCriterion(c.type, c.value, c.modifier));
-        } else if (parsed?.type) {
-          return [describeCriterion(parsed.type, parsed.value, parsed.modifier)];
-        }
-      } catch (_) {}
-      return [];
+  /** GraphQL variables and header badges for a tracked list. */
+  function readFilter({ filter, intl }) {
+    const q = filter.makeFindFilter().q;
+    const listFilter = filter.makeFilter();
+    const filterLabels = filter.criteria.map(c => {
+      try { return c.getLabel(intl); } catch { return c.criterionOption?.type || '?'; }
     });
-    // Add a badge for the implicit filter (shown even when no c= params)
-    if (implicit) {
-      filterLabels.unshift(implicit.badge);
-    }
-
+    if (q) filterLabels.unshift(`Search: ${q}`);
     return {
-      filter:       findFilter,
-      listFilter:   Object.keys(sceneFilter).length ? sceneFilter : undefined,
+      filter: q ? { q } : {},
+      listFilter: Object.keys(listFilter).length ? listFilter : undefined,
       filterLabels,
     };
   }
@@ -888,10 +580,11 @@
     return st.kind === 'galleries' ? plural(n, 'gallery', 'galleries') : plural(n, 'file', 'files');
   }
 
-  function resetState() {
+  function resetState(list) {
     st = {
       isOpen:             false,
-      kind:               pageKind() || 'scenes', // 'scenes' | 'galleries'
+      list,                          // { kind, filter, intl } the chart is about
+      kind:               list.kind, // 'scenes' | 'galleries'
       criterion:          'count',   // a key of METRICS[kind]
       sortBy:             'metric',  // 'metric' | 'path'
       sortDir:            'desc',    // 'asc' | 'desc'
@@ -900,7 +593,6 @@
       libPaths:           [],
       totalItems:         0,
       unchartedGalleries: 0,
-      implicitEntityName: null,
     };
   }
 
@@ -1042,60 +734,22 @@
   }
 
   /**
-   * Close the modal and navigate to /scenes (or /galleries) with the current filters
-   * PLUS a new path criterion (INCLUDES <fullPath>).
-   * Encodes the criterion in Stash v0.31 format: ( ) instead of { }.
+   * Close the modal and open /scenes (or /galleries) with the list's filter
+   * plus a path criterion (INCLUDES <fullPath>). Stash's own filter model
+   * writes the address, so names with special characters are kept.
    */
   function navigateToPathFilter(fullPath) {
-    /** Encode one plain JS object as a Stash v0.31 c= URL segment. */
-    const encodeC = obj =>
-      encodeURIComponent(
-        JSON.stringify(obj).replace(/\{/g, '(').replace(/\}/g, ')')
-      )
-        .replace(/%28/g, '(').replace(/%29/g, ')')
-        .replace(/%3A/g, ':').replace(/%2C/g, ',')
-        .replace(/%2F/g, '/');
-
-    // Collect existing c= values, dropping any previous path criterion
-    const params   = new URLSearchParams(window.location.search);
-    const keepC    = params.getAll('c').filter(raw => {
-      try {
-        const p = JSON.parse(fixStashJson(raw));
-        return (Array.isArray(p) ? p : [p]).every(c => c?.type !== 'path');
-      } catch { return true; }
-    });
-
-    // When coming from /performers|studios|tags/<id>/scenes, carry the
-    // implicit entity filter as an explicit c= so it survives on /scenes.
-    const implicit = getImplicitFilter();
-    if (implicit) {
-      const alreadyPresent = keepC.some(raw => {
-        try { return JSON.parse(fixStashJson(raw))?.type === implicit.type; }
-        catch { return false; }
-      });
-      if (!alreadyPresent) {
-        // Clone urlCriterion and inject the resolved entity name as label
-        const uc = JSON.parse(JSON.stringify(implicit.urlCriterion));
-        if (st.implicitEntityName && uc.value?.items?.[0]) {
-          uc.value.items[0].label = st.implicitEntityName;
-        }
-        keepC.push(encodeC(uc));
-      }
-    }
-
-    // Append the new path criterion — value wrapped in quotes so Stash
-    // treats it as a literal phrase (handles spaces and special characters)
-    keepC.push(encodeC({ type: 'path', modifier: 'INCLUDES', value: `"${fullPath}"` }));
-
-    // Re-assemble non-c params (sortby, sortdir, perPage, q…)
-    params.delete('c');
-    const base = params.toString(); // e.g. "sortby=created_at&sortdir=desc&perPage=25"
-
-    const cPart  = keepC.map(v => `c=${v}`).join('&');
-    const search = [base, cPart].filter(Boolean).join('&');
-
+    const target = st.list.filter.clone();
+    const path = target.makeCriterion('path');
+    path.modifier = 'INCLUDES';
+    // In quotes, Stash takes the value as one literal phrase (spaces included)
+    path.value = `"${fullPath}"`;
+    target.criteria = [...target.criteria.filter(c => c.criterionOption.type !== 'path'), path];
+    target.currentPage = 1;
+    const url = new URL(st.kind, document.baseURI);
+    url.search = target.makeQueryParameters();
     closeModal();
-    window.location.href = `/${st.kind}?${search}`;
+    window.location.href = url.toString();
   }
 
   // ============================================================
@@ -1388,28 +1042,32 @@
   // DATA LOADING
   // ============================================================
 
-  /** All matching scenes in one request (per_page: -1, as before 1.3.0). */
-  async function loadScenes(filter, sceneFilter, status) {
+  // Thrown to stop a load whose chart was closed
+  const CLOSED = Symbol('closed');
+
+  async function loadScenes(run, filter, sceneFilter, status) {
     const vars = { filter };
     if (sceneFilter) vars.scene_filter = sceneFilter;
     debug(`Query variables:`, JSON.stringify(vars));
-    status('⏳ Fetching scene data (this may take a moment for large libraries)…');
-
-    const { count, scenes } = (await gqlQuery(Q_SCENES, vars)).findScenes;
-    debug(`Received ${scenes.length} / ${count} scenes`);
-    st.totalItems = count;
-    st.allFiles   = extractFiles(scenes);
-    return count;
+    const scenes = await fetchAllPages(
+      run, Q_SCENES, vars,
+      d => ({ list: d.findScenes.scenes, count: d.findScenes.count }),
+      (n, total) => status(`⏳ Fetching scenes… ${n.toLocaleString()} / ${total.toLocaleString()}`),
+    );
+    run.totalItems = scenes.length;
+    run.allFiles   = extractFiles(scenes);
+    return scenes.length;
   }
 
   /** Fetches every page of a find query; returns the concatenated items. */
-  async function fetchAllPages(query, vars, pick, onPage) {
+  async function fetchAllPages(run, query, vars, pick, onPage) {
     const items = [];
     for (let page = 1; ; page++) {
       const data = pick(await gqlQuery(query, {
         ...vars,
         filter: { ...vars.filter, page, per_page: PAGE_SIZE, sort: 'id', direction: 'ASC' },
       }));
+      if (!run.isOpen) throw CLOSED;
       items.push(...data.list);
       onPage(items.length, data.count);
       if (data.list.length < PAGE_SIZE || items.length >= data.count) return items;
@@ -1420,13 +1078,13 @@
    * All matching galleries, then the images of the folder galleries among
    * them (path and size only) to size those folders.
    */
-  async function loadGalleries(filter, galleryFilter, status) {
+  async function loadGalleries(run, filter, galleryFilter, status) {
     const gVars = { filter };
     if (galleryFilter) gVars.gallery_filter = galleryFilter;
     debug(`Query variables:`, JSON.stringify(gVars));
 
     const galleries = await fetchAllPages(
-      Q_GALLERIES, gVars,
+      run, Q_GALLERIES, gVars,
       d => ({ list: d.findGalleries.galleries, count: d.findGalleries.count }),
       (n, total) => status(`⏳ Fetching galleries… ${n.toLocaleString()} / ${total.toLocaleString()}`),
     );
@@ -1440,7 +1098,7 @@
       // gallery filter, restricted to non-zip galleries.
       const imageFilter = { galleries_filter: { ...(galleryFilter || {}), is_zip: false } };
       const images = await fetchAllPages(
-        Q_IMAGE_FILES, { filter: {}, image_filter: imageFilter },
+        run, Q_IMAGE_FILES, { filter: {}, image_filter: imageFilter },
         d => ({ list: d.findImages.images, count: d.findImages.count }),
         (n, total) => status(
           `⏳ Sizing folder galleries… ${n.toLocaleString()} / ${total.toLocaleString()} images`),
@@ -1455,9 +1113,9 @@
       }
     }
 
-    st.allFiles = extractGalleries(galleries, folderSizes, st.libPaths);
-    st.totalItems = galleries.length;
-    st.unchartedGalleries = galleries.filter(g => !(g.files || []).length && !g.folder?.path).length;
+    run.allFiles = extractGalleries(galleries, folderSizes, run.libPaths);
+    run.totalItems = galleries.length;
+    run.unchartedGalleries = galleries.filter(g => !(g.files || []).length && !g.folder?.path).length;
     debug(`Received ${galleries.length} galleries, ${folderSizes.size} folder galleries`);
     return galleries.length;
   }
@@ -1467,12 +1125,14 @@
     const meta = document.getElementById(`${PLUGIN_ID}-hdr-meta`);
     if (!area) return;
 
-    const noun = st.kind === 'galleries' ? 'gallery' : 'scene';
+    const run = st; // reopening the chart replaces st: a closed load must not touch it
+    const noun = run.kind === 'galleries' ? 'gallery' : 'scene';
     area.innerHTML = `<div class="${PLUGIN_ID}-status">⏳ Fetching ${noun} data…</div>`;
 
     try {
       /* 1 — Retrieve library root paths from Stash config */
       const cfgData = await gqlQuery(Q_CONFIG);
+      if (!run.isOpen) return;
       const stashes = cfgData?.configuration?.general?.stashes || [];
       st.libPaths = stashes
         .map(s => normalizePath(s.path || s))
@@ -1481,35 +1141,8 @@
 
       debug(`Library paths:`, st.libPaths);
 
-      /* 2 — Build GraphQL filter variables from the current URL */
-      const { filter, listFilter, filterLabels } = parseURLFilter(st.kind);
-
-      /* 2b — Resolve implicit entity name for badge (async, non-blocking) */
-      const implicit = getImplicitFilter();
-      if (implicit) {
-        const queryMap = {
-          performers: [Q_PERFORMER_NAME, d => d?.findPerformer?.name],
-          studios:    [Q_STUDIO_NAME,    d => d?.findStudio?.name],
-          tags:       [Q_TAG_NAME,       d => d?.findTag?.name],
-        };
-        const [q, extract] = queryMap[implicit.type] || [];
-        if (q) {
-          gqlQuery(q, { id: implicit.filter.value[0] })
-            .then(d => {
-              const name = extract(d);
-              if (!name) return;
-              st.implicitEntityName = name;  // store for navigateToPathFilter
-              // Update the first badge (implicit) with the real name
-              const bar = document.getElementById(`${PLUGIN_ID}-filter-bar`);
-              const first = bar?.querySelector(`.${PLUGIN_ID}-filter-tag`);
-              if (first) {
-                const label = { performers: 'Performer', studios: 'Studio', tags: 'Tag' }[implicit.type];
-                first.textContent = `${label}: ${name}`;
-              }
-            })
-            .catch(() => {}); // name resolution is best-effort
-        }
-      }
+      /* 2 — Filter applied by Stash to the list */
+      const { filter, listFilter, filterLabels } = readFilter(run.list);
 
       /* Show active filter badges in the header */
       const filterBar = document.getElementById(`${PLUGIN_ID}-filter-bar`);
@@ -1536,8 +1169,8 @@
 
       /* 3 — Fetch ALL matching items */
       const count = st.kind === 'galleries'
-        ? await loadGalleries(filter, listFilter, status)
-        : await loadScenes(filter, listFilter, status);
+        ? await loadGalleries(run, filter, listFilter, status)
+        : await loadScenes(run, filter, listFilter, status);
 
       debug(`Total chart entries: ${st.allFiles.length}`);
 
@@ -1552,6 +1185,7 @@
       refreshChart();
 
     } catch (err) {
+      if (err === CLOSED || !run.isOpen) return;
       console.error(`${LOG} Error loading data:`, err);
       area.innerHTML = `
         <div class="${PLUGIN_ID}-error">
@@ -1578,10 +1212,10 @@
   }
 
   async function openModal() {
-    if (st?.isOpen) return;
+    if (st?.isOpen || !currentList) return;
 
     injectStyles();
-    resetState();
+    resetState(currentList);
     st.isOpen = true;
 
     buildModal();
@@ -1595,29 +1229,9 @@
   // TOOLBAR BUTTON INJECTION
   // ============================================================
 
-  /*
-   * Stash is a React SPA; the toolbar renders asynchronously.
-   * We try a wide cascade of CSS selectors (ordered from most
-   * specific to most generic). If none match after several
-   * retries, a floating button is shown as a guaranteed fallback.
-   */
-  const TOOLBAR_SELECTORS = [
-    // v0.27+ structure
-    '.scenes .filter-container .btn-group',
-    '.scenes .filter-container .btn-toolbar',
-    '.scenes .filter-container',
-    // older structures
-    '.filter-container .btn-group',
-    '.filter-container .btn-toolbar',
-    '.filter-container',
-    '.scenes .top .btn-group',
-    '.scenes .top',
-    // last resort: any visible top bar on the scenes page
-    '.scenes header',
-    '.scenes .navbar',
-    '.scenes > div:first-child',
-    '.scenes > div',
-  ];
+  const BTN_ID           = `${PLUGIN_ID}-trigger-btn`;
+  const TOOLBAR_SELECTOR = '.scene-list .filtered-list-toolbar, .gallery-list .filtered-list-toolbar';
+  const AUTO_OPEN_HASH   = '#file-distribution';
 
   const BTN_INNER = `
     <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24"
@@ -1628,32 +1242,27 @@
     <span style="margin-left:5px;font-size:.83em">Files</span>
   `;
 
-  /** Try to inject into the scenes toolbar. Returns true on success. */
+  /** Put the button at the end of the list's toolbar, once. */
   function injectButton() {
-    if (!isListPage()) return false;
-    if (document.getElementById(`${PLUGIN_ID}-trigger-btn`)) return true;
-
-    let toolbar = null;
-    for (const sel of TOOLBAR_SELECTORS) {
-      const el = document.querySelector(sel);
-      if (el) { toolbar = el; break; }
-    }
-    if (!toolbar) return false;
+    const toolbar  = document.querySelector(TOOLBAR_SELECTOR);
+    const existing = document.getElementById(BTN_ID);
+    if (!toolbar || (existing && toolbar.contains(existing))) return;
+    existing?.remove();
 
     // Use <a> so browsers offer "Open in new tab" on right-click.
     // href is kept fresh on mouseenter (SPA URL may change).
     const btn = document.createElement('a');
-    btn.id        = `${PLUGIN_ID}-trigger-btn`;
+    btn.id        = BTN_ID;
     btn.className = 'btn btn-info';
-    btn.style.cssText = 'font-weight:600;opacity:.92;cursor:pointer;text-decoration:none;';
+    btn.style.cssText = 'font-weight:600;cursor:pointer;text-decoration:none;margin-left:.5rem;'
+      + 'display:inline-flex;align-items:center;';
     btn.title     = 'File Distribution Chart';
     btn.setAttribute('aria-label', 'Open File Distribution Chart');
     btn.innerHTML = BTN_INNER;
 
-    // Keep href fresh so "open in new tab" always points to the current page + hash
     const refreshHref = () => {
       const u = new URL(window.location.href);
-      u.hash  = 'file-distribution';
+      u.hash  = AUTO_OPEN_HASH;
       btn.href = u.toString();
     };
     refreshHref();
@@ -1661,77 +1270,58 @@
 
     // Left-click: open modal in-place (prevent navigation)
     btn.addEventListener('click', e => {
+      if (e.ctrlKey || e.metaKey || e.shiftKey) return; // the browser opens the link itself
       e.preventDefault();
       openModal();
     });
 
     toolbar.appendChild(btn);
-    debug(`Toolbar button injected.`);
-    return true;
+    updateButton();
   }
 
-  function removeButton() {
-    document.getElementById(`${PLUGIN_ID}-trigger-btn`)?.remove();
-  }
-
-  // ============================================================
-  // NAVIGATION DETECTION  (React SPA)
-  // ============================================================
-
-  function onNavigate() {
-    if (isListPage()) {
-      injectButton();
-      checkHashAutoOpen();
-    } else {
-      removeButton();
-    }
-  }
-
-  /** If the URL hash is #file-distribution, auto-open the modal. */
-  function checkHashAutoOpen() {
-    if (window.location.hash === '#file-distribution' && isListPage() && !st.isOpen) {
-      setTimeout(openModal, 600);
-    }
+  /** Dimmed while the list is loading: there is no filter to chart yet. */
+  function updateButton() {
+    const btn = document.getElementById(BTN_ID);
+    if (btn) btn.style.opacity = currentList ? '.92' : '.5';
   }
 
   // ============================================================
   // INITIALISATION
   // ============================================================
 
+  // The hash asks for the chart as soon as the list is loaded. It is read at
+  // start because Stash may rewrite the address before that.
+  let autoOpen = window.location.hash === AUTO_OPEN_HASH;
+
+  function onListChange() {
+    updateButton();
+    if (autoOpen && currentList) {
+      autoOpen = false;
+      openModal();
+    }
+  }
+
   function init() {
     injectStyles();
-
-    const origPush = history.pushState.bind(history);
-    history.pushState = function (...args) {
-      origPush(...args);
-      setTimeout(onNavigate, 400);
-    };
-    window.addEventListener('popstate', () => setTimeout(onNavigate, 400));
-    window.addEventListener('hashchange', () => checkHashAutoOpen());
-
-    let debounce = null;
-    const mo = new MutationObserver(() => {
-      clearTimeout(debounce);
-      debounce = setTimeout(() => { if (isListPage()) injectButton(); }, 200);
+    window.addEventListener('hashchange', () => {
+      autoOpen = window.location.hash === AUTO_OPEN_HASH;
+      onListChange();
     });
-    mo.observe(document.body, { childList: true, subtree: true });
 
-    if (window.PluginApi?.Event) {
-      window.PluginApi.Event.addEventListener('stash:location', () => {
-        setTimeout(onNavigate, 400);
+    let scheduled = false;
+    new MutationObserver(() => {
+      if (scheduled) return;
+      scheduled = true;
+      requestAnimationFrame(() => {
+        scheduled = false;
+        injectButton();
       });
-      debug(`Using PluginApi navigation events.`);
-    }
-
-    if (isListPage()) {
-      setTimeout(injectButton, 600);
-      setTimeout(injectButton, 1400);
-      setTimeout(injectButton, 3000);
-      checkHashAutoOpen();
-    }
-
-    debug(`Plugin loaded — File Distribution Chart v1.3.1`);
+    }).observe(document.body, { childList: true, subtree: true });
+    injectButton();
+    debug(`Plugin loaded — File Distribution Chart v1.4.0`);
   }
+
+  if (!trackLists()) return;
 
   /* Run after DOM is ready */
   if (document.readyState === 'loading') {
