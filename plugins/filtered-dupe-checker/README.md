@@ -15,6 +15,10 @@ toolbar. The results open in a new tab.
 - **Phash distance** (slider, 0 to 15): 0 finds identical phashes; higher values also find less similar scenes.
   Stash's own checker stops at 10: above that, expect groups of unrelated scenes.
 - **Max duration difference** in seconds, or **Any**. Default: 1 second.
+- **Hide re-releases** (off by default, remembered in this browser): hides the groups whose scenes are different
+  releases of the same content. A group is hidden when every pair of its scenes has different stash IDs on a same
+  endpoint (StashDB, ThePornDB...) and the same stash ID on none; a scene without stash ID keeps its group visible.
+  Same rule as `sceneDuplicateTweak`, but applied to all pages of results.
 - The results update when a threshold changes. Thresholds and the library option are kept in the tab's address, so a refresh or a
   bookmark finds them again.
 
@@ -44,9 +48,10 @@ none is checked.
 
 - Large lists are read in pages of 1000 scenes. **Any** duration compares every pair, which can take a while on a
   list of 100,000 scenes; a duration limit is much faster.
-- **Search the whole library** reads the phashes of all scenes when it is turned on, when the tab is refreshed, after a
-  merge and on **Reload**.
-- The list is read when the tab opens. Click **Reload** after changing scenes elsewhere.
+- **Search the whole library** reads the phashes of all scenes when it is turned on, when the tab is refreshed and on
+  **Reload**.
+- The list is read when the tab opens. After a delete or a merge, only the groups concerned are compared again. Click
+  **Reload** after changing scenes elsewhere, or to apply the filter again to merged scenes.
 
 ## Requirements
 

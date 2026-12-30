@@ -1,7 +1,7 @@
 name: Filtered Duplicate Checker
 # requires: kkdepp_lib
 description: Duplicate checker limited to the scenes of the current list. A Dupes button on any Scenes list opens a new tab with the duplicate groups found among the filtered scenes, a phash distance slider, a maximum duration difference and a quality score.
-version: "1.1.0"
+version: "1.2.0"
 url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/filtered-dupe-checker
 ui:
   requires:

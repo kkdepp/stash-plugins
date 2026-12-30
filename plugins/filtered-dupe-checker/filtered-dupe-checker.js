@@ -20,6 +20,7 @@
   const ROUTE = '/filtered-dupes';
   const WINDOW_TITLE = 'Filtered dupes';
   const BUTTON_ID = 'fdupe-open-button';
+  const RERELEASES_KEY = `${PLUGIN_ID}.hideRereleases`;   // localStorage: the switch is remembered
   const SCORE_SETTINGS_FROM = 'sceneDuplicateTweak';
 
   const FETCH_PAGE = 1000;       // scenes per request while reading ids and phashes
@@ -48,6 +49,10 @@
     any: 'Any',
     wide: 'Search the whole library',
     wideHelp: 'Off: all the scenes of a group are in the filter. On: at least one is, the others can be anywhere in the library.',
+    hideRereleases: 'Hide re-releases',
+    hideRereleasesHelp: 'Hide the groups whose scenes all have different stash IDs (StashDB...) on a same endpoint: different releases, not duplicates.',
+    hidden: (n) => ` (${n} re-release group${n === 1 ? '' : 's'} hidden)`,
+    onlyRereleases: 'All the groups found with these thresholds are re-releases, and hidden.',
     reload: 'Reload',
     readingList: (n, total) => `Reading the filtered scenes: ${n} / ${total}`,
     readingLibrary: (n, total) => `Reading the library: ${n} / ${total}`,
@@ -68,6 +73,7 @@
     perPage: (n) => `${n} groups per page`,
     noLib: 'Quality score unavailable: install or update the kkdepp_lib plugin (quality-score.js), then reload the plugins.',
     failed: 'Error: ',
+    mergedMissing: 'The merged scene was not found. Click Reload.',
     columns: ['', '', 'Details', '', 'Duration', 'File size', 'Resolution', 'Bitrate', 'Video codec', 'Quality score', 'Actions'],
     ratings: { best: '✅ Best', equal: '⚠️ ~Equal', lower: '❌ Lower' },
     select: 'Select scene',
@@ -175,8 +181,49 @@
     return control.cancelled?.() ? null : [...groups.values()].filter((g) => g.length > 1);
   }
 
+  /**
+   * Bring results up to date after a delete or a merge, without comparing everything again: only the groups that
+   * hold a removed or changed scene are compared again, the others keep their place.
+   *
+   * gone: Set of removed scene ids; changed: new data of the scene kept by a merge, or null.
+   * Resolves to { scenes, groups }.
+   */
+  async function updateResults(scenes, groups, { gone, changed }, distance, maxDuration) {
+    const left = scenes.filter((s) => !gone.has(s.id)).map((s) => (s.id === changed?.id ? changed : s));
+    const touched = (group) => group.some((id) => gone.has(id) || id === changed?.id);
+    const ids = new Set(groups.filter(touched).flat());
+    if (changed) ids.add(changed.id);
+    const again = await findGroups(left.filter((s) => ids.has(s.id) && s.files.length), distance, maxDuration);
+    const at = groups.findIndex(touched);
+    const before = at < 0 ? groups : groups.slice(0, at);
+    const after = at < 0 ? [] : groups.slice(at).filter((g) => !touched(g));
+    return { scenes: left, groups: [...before, ...again, ...after] };
+  }
+
+  /** True when two scenes have different stash IDs on a same endpoint, and the same one on none. */
+  function differentReleases(a, b) {
+    let differs = false;
+    for (const x of a) {
+      for (const y of b) {
+        if (x.endpoint !== y.endpoint) continue;
+        if (x.stash_id === y.stash_id) return false;
+        differs = true;
+      }
+    }
+    return differs;
+  }
+
+  /**
+   * True when every pair of scenes of a group is a pair of different releases (same rule as sceneDuplicateTweak).
+   * stashIds: one list of { endpoint, stash_id } per scene. A scene without stash ID proves nothing.
+   */
+  function isRerelease(stashIds) {
+    return stashIds.length > 1
+      && stashIds.every((a, i) => a.length > 0 && stashIds.slice(i + 1).every((b) => differentReleases(a, b)));
+  }
+
   // Exposed for the unit tests
-  window.filteredDupeChecker = { findGroups, parsePhash };
+  window.filteredDupeChecker = { findGroups, updateResults, isRerelease, parsePhash };
 
   // ── GraphQL ────────────────────────────────────────────────────────────────
 
@@ -191,8 +238,13 @@
     query FilteredDupesHashes($filter: FindFilterType, $scene_filter: SceneFilterType) {
       findScenes(filter: $filter, scene_filter: $scene_filter) {
         count
-        scenes { id files { size duration fingerprint(type: "phash") } }
+        scenes { id files { id size duration fingerprint(type: "phash") } stash_ids { endpoint stash_id } }
       }
+    }`;
+
+  const Q_ONE_HASH = Apollo.gql`
+    query FilteredDupesOneHash($id: ID!) {
+      findScene(id: $id) { id files { id size duration fingerprint(type: "phash") } stash_ids { endpoint stash_id } }
     }`;
 
   // files.path, interactive and title are also what Stash's Delete and Merge dialogs read
@@ -249,6 +301,31 @@
     return cancelled() ? null : pages.flat();
   }
 
+  /** What the comparison needs of a scene. */
+  function toCompared(scene, outside) {
+    const files = [];
+    let size = 0;
+    for (const f of scene.files) {
+      size += Number(f.size) || 0;
+      const phash = parsePhash(f.fingerprint);
+      if (phash) files.push({ phash, duration: f.duration });
+    }
+    return { id: scene.id, size, files, fileIds: scene.files.map((f) => f.id), stashIds: scene.stash_ids, outside };
+  }
+
+  /**
+   * What a merge changed, read from the scene it kept. That scene now has the files of the scenes merged into it,
+   * which tells which ones are gone even when the sources were changed in Stash's dialog.
+   */
+  async function readMerge(id, scenes) {
+    const { findScene } = await runQuery(Q_ONE_HASH, { id });
+    if (!findScene) throw new Error(TEXT.mergedMissing);
+    const owned = new Set(findScene.files.map((f) => f.id));
+    const gone = new Set(scenes.filter((s) => s.id !== id && s.fileIds.some((f) => owned.has(f))).map((s) => s.id));
+    const known = scenes.find((s) => s.id === id);
+    return { gone, changed: known ? toCompared(findScene, known.outside) : null };
+  }
+
   /**
    * Phash, duration and size of the filtered scenes or, when wide, of the whole library with the scenes that are
    * not in the filtered list marked as outside. Empty when the list is; null when cancelled.
@@ -265,16 +342,7 @@
     const found = await readScenes(Q_HASHES, listed ? {} : spec, cancelled, (n, total) => status(reading(n, total)));
     if (!found) return null;
     const byId = new Map();   // a scene can come twice when others are deleted or added meanwhile
-    for (const scene of found) {
-      const files = [];
-      let size = 0;
-      for (const f of scene.files) {
-        size += Number(f.size) || 0;
-        const phash = parsePhash(f.fingerprint);
-        if (phash) files.push({ phash, duration: f.duration });
-      }
-      byId.set(scene.id, { id: scene.id, size, files, outside: !!listed && !listed.has(scene.id) });
-    }
+    for (const scene of found) byId.set(scene.id, toCompared(scene, !!listed && !listed.has(scene.id)));
     return [...byId.values()];
   }
 
@@ -415,6 +483,22 @@
     };
   }
 
+  function readHideRereleases() {
+    try {
+      return window.localStorage.getItem(RERELEASES_KEY) === '1';
+    } catch {
+      return false;
+    }
+  }
+
+  function storeHideRereleases(on) {
+    try {
+      window.localStorage.setItem(RERELEASES_KEY, on ? '1' : '0');
+    } catch {
+      // storage unavailable (blocked site data): not remembered
+    }
+  }
+
   function writeUrl(distance, maxDuration, wide) {
     const url = new URL(window.location.href);
     url.searchParams.set('distance', String(distance));
@@ -518,7 +602,7 @@
         h(Bootstrap.Button, { ...action, onClick: () => onMerge(scene) }, TEXT.merge)));
   }
 
-  function Thresholds({ distance, setDistance, duration, setDuration, any, setAny, wide, setWide }) {
+  function Thresholds({ distance, setDistance, duration, setDuration, any, setAny, wide, setWide, hideRereleases, setHideRereleases }) {
     return h('div', { className: 'fdupe-thresholds' },
       h('label', { title: TEXT.distanceHelp },
         h('span', null, TEXT.distance),
@@ -540,7 +624,13 @@
         h('span', null, TEXT.any)),
       h('label', { title: TEXT.wideHelp },
         h('input', { type: 'checkbox', className: 'fdupe-wide', checked: wide, onChange: (e) => setWide(e.target.checked) }),
-        h('span', null, TEXT.wide)));
+        h('span', null, TEXT.wide)),
+      h('label', { title: TEXT.hideRereleasesHelp },
+        h('input', {
+          type: 'checkbox', className: 'fdupe-rereleases', checked: hideRereleases,
+          onChange: (e) => setHideRereleases(e.target.checked),
+        }),
+        h('span', null, TEXT.hideRereleases)));
   }
 
   function Pager({ page, pages, setPage, pageSize, setPageSize }) {
@@ -562,9 +652,12 @@
     const [duration, setDuration] = useState(String(initial.duration));
     const [any, setAny] = useState(initial.any);
     const [wide, setWide] = useState(initial.wide);   // look for matches outside the filtered list too
+    const [hideRereleases, setHideRereleases] = useState(readHideRereleases);
     const [reloads, setReloads] = useState(0);
     const [settings, setSettings] = useState({ loaded: false, allowed: false, score: null });
-    const [scenes, setScenes] = useState(null);       // phash data of the compared scenes
+    // Phash data of the compared scenes. A new "reading" starts a full comparison; a delete or a merge only
+    // replaces "scenes".
+    const [{ reading, scenes }, setData] = useState({ reading: null, scenes: null });
     const [groups, setGroups] = useState(null);       // [[scene id, ...], ...], largest total size first
     const [details, setDetails] = useState(new Map());
     const [page, setPage] = useState(1);
@@ -609,13 +702,13 @@
       if (!spec) return undefined;
       let cancelled = false;
       setError('');
-      setScenes(null);
+      setData({ reading: null, scenes: null });
       setGroups(null);
       setStatus(TEXT.readingList(0, '…'));
       loadScenes(spec, wide, { cancelled: () => cancelled, status: setStatus }).then((result) => {
         if (cancelled || !result) return;
         setStatus('');
-        setScenes(result);
+        setData({ reading: {}, scenes: result });
       }).catch((e) => { if (!cancelled) fail(e); });
       return () => { cancelled = true; };
     }, [spec, wide, reloads]);
@@ -624,6 +717,7 @@
     useEffect(() => {
       if (!scenes) return undefined;
       let cancelled = false;
+      setStatus(TEXT.comparing(0));   // also keeps Delete and Merge off until the results are the new ones
       const timer = setTimeout(async () => {
         writeUrl(distance, maxDuration, wide);
         try {
@@ -646,13 +740,19 @@
         cancelled = true;
         clearTimeout(timer);
       };
-    }, [scenes, distance, maxDuration, wide]);
+    }, [reading, distance, maxDuration, wide]);
 
-    const pages = Math.max(1, Math.ceil((groups?.length || 0) / pageSize));
+    // The groups to show: all, or without the re-releases
+    const visible = useMemo(() => {
+      if (!groups || !scenes || !hideRereleases) return groups;
+      const stashIds = new Map(scenes.map((s) => [s.id, s.stashIds]));
+      return groups.filter((g) => !isRerelease(g.map((id) => stashIds.get(id) || [])));
+    }, [groups, scenes, hideRereleases]);
+    const pages = Math.max(1, Math.ceil((visible?.length || 0) / pageSize));
     const current = Math.min(page, pages);
     const shown = useMemo(
-      () => (groups || []).slice((current - 1) * pageSize, current * pageSize),
-      [groups, current, pageSize]
+      () => (visible || []).slice((current - 1) * pageSize, current * pageSize),
+      [visible, current, pageSize]
     );
 
     // Read the rows of the displayed page
@@ -680,6 +780,11 @@
       setChecked(new Set());
       setPage(n);
     };
+    const changeRereleases = (on) => {
+      storeHideRereleases(on);
+      changePage(1);   // also unchecks everything: a hidden scene must not stay selected
+      setHideRereleases(on);
+    };
     const changePageSize = (n) => {
       changePage(1);
       setPageSize(n);
@@ -691,12 +796,15 @@
       return next;
     });
 
+    const applyChange = async (change) => {
+      const next = await updateResults(scenes, groups, change, distance, maxDuration);
+      setData({ reading, scenes: next.scenes });
+      setChecked((old) => new Set([...old].filter((id) => !change.gone.has(id))));
+      setGroups(next.groups);
+    };
     const onDeleted = (done) => {
-      if (done) {
-        const gone = new Set(deleting.map((s) => s.id));
-        setScenes(scenes.filter((s) => !gone.has(s.id)));
-      }
       setDeleting(null);
+      if (done) applyChange({ gone: new Set(deleting.map((s) => s.id)), changed: null }).catch(fail);
     };
     // As in Stash's checker: the clicked scene is kept, merged from the checked scenes of its group, or from
     // all the others when none is checked
@@ -707,13 +815,14 @@
     };
     const onMerged = (id) => {
       setMerging(null);
-      if (id) setReloads((n) => n + 1);   // the sources can be changed in the dialog: read everything again
+      if (id) readMerge(id, scenes).then(applyChange).catch(fail);
     };
 
-    const allowed = settings.allowed && !!dialogs?.Delete && !!dialogs?.Merge;
+    const allowed = settings.allowed && !!dialogs?.Delete && !!dialogs?.Merge && !status;
     const selected = [...checked].map((id) => details.get(id)).filter(Boolean);
     const labels = [...(spec.q ? [`${TEXT.search}: ${spec.q}`] : []), ...spec.labels];
-    const pager = groups?.length > 0 && h(Pager, { page: current, pages, setPage: changePage, pageSize, setPageSize: changePageSize });
+    const hidden = groups && visible ? groups.length - visible.length : 0;
+    const pager = visible?.length > 0 && h(Pager, { page: current, pages, setPage: changePage, pageSize, setPageSize: changePageSize });
 
     const rows = shown.flatMap((ids) => {
       const group = ids.map((id) => details.get(id)).filter(Boolean);
@@ -738,9 +847,9 @@
       h('h4', null, wide ? TEXT.headingWide : TEXT.heading),
       h('div', { className: 'fdupe-labels' }, (labels.length ? labels : [TEXT.allScenes]).map((label, i) =>
         h(Bootstrap.Badge, { key: i, variant: 'secondary' }, label))),
-      h(Thresholds, { distance, setDistance, duration, setDuration, any, setAny, wide, setWide }),
+      h(Thresholds, { distance, setDistance, duration, setDuration, any, setAny, wide, setWide, hideRereleases, setHideRereleases: changeRereleases }),
       h('div', { className: 'fdupe-bar' },
-        h('strong', { role: 'status' }, status || (groups && TEXT.summary(groups.length, groups.flat().length, listed))),
+        h('strong', { role: 'status' }, status || (visible && TEXT.summary(visible.length, visible.flat().length, listed) + (hidden ? TEXT.hidden(hidden) : ''))),
         h(Bootstrap.Button, { size: 'sm', variant: 'secondary', onClick: () => setReloads((n) => n + 1) }, TEXT.reload),
         checked.size > 0 && h(Bootstrap.Button, {
           size: 'sm', variant: 'danger', disabled: !allowed, title: allowed ? undefined : TEXT.readOnly,
@@ -752,7 +861,7 @@
       error && h('p', { className: 'text-danger' }, error),
       missing > 0 && h('p', { className: 'text-warning' }, TEXT.noPhash(missing)),
       !window.stashPluginsShared?.qualityScore && h('p', { className: 'text-warning' }, TEXT.noLib),
-      groups?.length === 0 && !status && h('h5', { className: 'text-center mt-4' }, TEXT.none),
+      visible?.length === 0 && !status && h('h5', { className: 'text-center mt-4' }, hidden ? TEXT.onlyRereleases : TEXT.none),
       rows.length > 0 && h('div', { className: 'table-responsive' },
         h('table', { className: 'table fdupe-table' },
           h('thead', null, h('tr', null, TEXT.columns.map((name, i) => h('th', { key: i }, name)))),

@@ -1,5 +1,18 @@
 # Changelog — filtered-dupe-checker
 
+## 1.2.0 — 2026-12-30
+
+### Added
+- **Hide re-releases** option on the results page, off by default and remembered in the browser: hides the groups whose
+  scenes all have different stash IDs (StashDB...), on all pages of results. Same rule as `sceneDuplicateTweak`.
+
+## 1.1.1 — 2026-12-30
+
+### Changed
+- After a delete or a merge, only the groups concerned are compared again, instead of the whole list: the results are
+  up to date at once, and the other groups and checked scenes stay as they are. Click **Reload** to apply the filter
+  again to merged scenes.
+
 ## 1.1.0 — 2026-12-30
 
 ### Added
