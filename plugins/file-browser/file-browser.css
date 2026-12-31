@@ -1,0 +1,39 @@
+.fbrowser-page { display: flex; flex-direction: column; padding: 1rem 1rem 0; }
+.fbrowser-page > * { flex: none; }
+.fbrowser-page > .fbrowser-listing { flex: 1 1 0; overflow: auto; }
+.fbrowser-page .btn-link { padding: 0; border: 0; text-align: left; font-size: inherit; line-height: inherit; }
+.fbrowser-crumbs { display: flex; flex-wrap: wrap; gap: 0.25rem 0.5rem; margin-bottom: 0.75rem; font-size: 1.05rem; overflow-wrap: anywhere; }
+.fbrowser-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 0.5rem 1rem; margin-bottom: 0.75rem; }
+.fbrowser-bar label { display: flex; align-items: center; gap: 0.4rem; margin: 0; white-space: nowrap; }
+.fbrowser-bar .form-control { width: auto; }
+.fbrowser-bar .form-control.fbrowser-name { width: 14rem; }
+.fbrowser-bar .form-control.fbrowser-size { width: 6rem; }
+
+.fbrowser-slider input { width: 9rem; }
+
+.fbrowser-table { font-size: calc(1rem * var(--fbrowser-size)); }
+.fbrowser-table th,
+.fbrowser-table td { padding: calc(0.3rem * var(--fbrowser-size)); }
+.fbrowser-table thead th { position: sticky; top: 0; z-index: 1; background: var(--body-bg, #202b33); border-top: 0; }
+.fbrowser-table td { vertical-align: middle; }
+.fbrowser-table td.fbrowser-name { width: 100%; overflow-wrap: anywhere; }
+.fbrowser-table .fbrowser-mtime,
+.fbrowser-table .fbrowser-size,
+.fbrowser-table .fbrowser-known { white-space: nowrap; }
+.fbrowser-table .fbrowser-size { text-align: right; }
+.fbrowser-target { display: inline-flex; align-items: center; gap: 0.5rem; }
+.fbrowser-measure { opacity: 0.7; }
+
+.fbrowser-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--fbrowser-size), 100%), 1fr)); gap: 0.75rem; margin-bottom: 1rem; }
+.fbrowser-tile { min-width: 0; }
+.fbrowser-tile .fbrowser-target { display: flex; flex-direction: column; align-items: stretch; gap: 0.25rem; width: 100%; }
+.fbrowser-thumb { display: flex; align-items: center; justify-content: center; aspect-ratio: 1; background: rgba(0, 0, 0, 0.25); border-radius: 4px; }
+.fbrowser-thumb { overflow: hidden; }
+.fbrowser-thumb img { width: 100%; height: 100%; object-fit: contain; }
+.fbrowser-thumb svg { font-size: 2.5rem; opacity: 0.6; }
+.fbrowser-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; text-align: center; }
+
+@media (max-width: 700px) {
+  .fbrowser-page { padding: 0.5rem 0.5rem 0; }
+  .fbrowser-table .fbrowser-mtime { display: none; }
+}

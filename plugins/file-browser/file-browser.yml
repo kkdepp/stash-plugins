@@ -1,0 +1,21 @@
+name: File Browser
+# requires: kkdepp_lib
+description: Browse the folders of the Stash library and open zip / cbz archives like folders, with image and video preview. Read-only.
+version: "1.1.1"
+url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/file-browser
+exec:
+  - python3
+  - "{pluginDir}/file_browser.py"
+interface: raw
+ui:
+  requires:
+    - kkdepp_lib
+  javascript:
+    - zip-reader.js
+    - file-browser.js
+  css:
+    - file-browser.css
+  # Temporary links to single files, served behind Stash's login. The key needs its leading slash;
+  # never map "/": it would serve the plugin's own state files.
+  assets:
+    "/media": media

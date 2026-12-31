@@ -1,0 +1,30 @@
+# Changelog — File Browser
+
+All notable changes to this plugin. Versions follow SemVer and match the `version` field of `file-browser.yml`
+and the git tag `file-browser-vX.Y.Z`.
+
+## 1.1.1 — 2026-12-31
+
+### Changed
+- The page now opens from a **Files** entry in the main menu, next to Scenes, Images, Groups..., instead of an icon at
+  the right of the bar.
+
+## 1.1.0 — 2026-12-31
+
+Needs `kkdepp_lib` 1.4.0 or later.
+
+### Added
+- **Display size** slider for the thumbnails and for the list, remembered in the browser.
+- The preview shows the codec, the dimensions and, for videos, the frames per second.
+
+### Changed
+- Only the listing scrolls: the path, the filters and the column titles stay on screen.
+- Sharper thumbnails.
+
+## 1.0.0 — 2026-12-31
+
+### Added
+- A page to browse the folders of the Stash library, opened with the folder button of the navigation bar.
+- Zip and cbz archives open like folders, as a list or as thumbnails, without being extracted on the server.
+- Preview of videos and images, in folders and in archives.
+- Sort, and filters by name, date, size and presence in Stash. Folder sizes on demand.
