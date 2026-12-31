@@ -14,6 +14,7 @@ Click **Files** in Stash's main menu, after Scenes, Images, Groups...
 - **Archives** show their images as thumbnails, or as a list (the choice is remembered in this browser).
 - **Display size** (slider): size of the thumbnails, or of the list. Each is remembered in this browser.
 - Only the listing scrolls: the path and the filters stay on screen.
+- **Sort**: click a column title. The last sort is remembered in this browser, and also orders the thumbnails.
 - **Filters**: name, date, size (in MB) and **In Stash**. A folder whose size or status is not known yet stays visible.
 - **In Stash**: for a file, a scene, an image or a gallery uses it; for a folder, at least one file below it is used.
 - **Measure** computes the size of a folder. It stops after 30 seconds and then shows a partial total (≥).

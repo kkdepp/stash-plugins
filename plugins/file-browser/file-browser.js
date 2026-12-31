@@ -17,6 +17,7 @@
   const ROUTE = '/file-browser';
   const MEDIA_URL = `/plugin/${PLUGIN_ID}/assets/media/`;
   const VIEW_KEY = `${PLUGIN_ID}.archiveView`;      // localStorage: list or thumbnails
+  const SORT_KEY = `${PLUGIN_ID}.sort`;             // localStorage: last sort, as "size:down"
   const SIZE_KEY = `${PLUGIN_ID}.size.`;              // localStorage: size of the list and of the thumbnails
   const PLAYER_NEEDED = 3;                          // mediaPlayer.version
 
@@ -606,6 +607,13 @@
     try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; }
   }
 
+  function savedSort() {
+    let text = null;
+    try { text = localStorage.getItem(SORT_KEY); } catch { /* not remembered */ }
+    const [key, direction] = (text || '').split(':');
+    return Object.keys(TEXT.columns).includes(key) ? { key, down: direction === 'down' } : { key: 'name', down: false };
+  }
+
   function savedSize(view) {
     const { min, max, start } = SIZES[view];
     let size = NaN;
@@ -641,7 +649,7 @@
     const [roots, setRoots] = useState([]);
     const [name, setName] = useState('');
     const [filters, setFilters] = useState(NO_FILTERS);
-    const [sort, setSort] = useState({ key: 'name', down: false });
+    const [sort, setSort] = useState(savedSort);
     const [view, setView] = useState(savedView);
     const [itemSizes, setItemSizes] = useState(() => ({ list: savedSize('list'), grid: savedSize('grid') }));
     const [limit, setLimit] = useState(PAGE_ROWS);
@@ -715,6 +723,10 @@
       set({ loading: true });
       call({ action: 'size', path: row.path }).then((r) => set(r.size), (e) => set({ error: e.message }));
     };
+    const changeSort = (next) => {
+      setSort(next);
+      try { localStorage.setItem(SORT_KEY, `${next.key}:${next.down ? 'down' : 'up'}`); } catch { /* not remembered */ }
+    };
     const changeView = (next) => {
       setView(next);
       try { localStorage.setItem(VIEW_KEY, next); } catch { /* not remembered */ }
@@ -757,7 +769,7 @@
       current?.entries && !shown.length && h('p', { className: 'text-muted' }, rows.length ? TEXT.noMatch : TEXT.empty),
       page.length > 0 && (shape === 'grid'
         ? h(Grid, { rows: page, target, archive: current.archive })
-        : h(Table, { rows: page, target, sort, setSort, sizes, onMeasure: measure, known, checking: check.busy })),
+        : h(Table, { rows: page, target, sort, setSort: changeSort, sizes, onMeasure: measure, known, checking: check.busy })),
       shown.length > limit && h(Bootstrap.Button, { variant: 'secondary', onClick: () => setLimit(limit + PAGE_ROWS) },
         TEXT.more(Math.min(PAGE_ROWS, shown.length - limit)))));
   }

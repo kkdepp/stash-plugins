@@ -3,6 +3,11 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `file-browser.yml`
 and the git tag `file-browser-vX.Y.Z`.
 
+## 1.1.2 — 2026-12-31
+
+### Changed
+- The last sort (column and direction) is remembered in the browser, so it stays after a refresh.
+
 ## 1.1.1 — 2026-12-31
 
 ### Changed
