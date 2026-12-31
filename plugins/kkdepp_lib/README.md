@@ -13,6 +13,7 @@ Tested on Stash v0.31.x. See [CHANGELOG.md](CHANGELOG.md).
 | `media-player.js` | browser | Full-screen preview player for videos and images: `window.stashPluginsShared.mediaPlayer.open(...)`. Plays what the browser can decode, without transcoding. |
 | `quality-score.js` | browser | Video quality score used to compare duplicates (bitrate, codec, resolution): `window.stashPluginsShared.qualityScore.rate(...)`. |
 | `py/media_links.py` | Python backends | Temporary symbolic links to single files, served behind Stash's login through a plugin's `ui.assets`, so the player can stream them. |
+| `py/file_listing.py` | Python backends | Read-only listing of folders and measuring of their size, limited to the library paths. |
 | `py/stash_client.py` | Python backends | Minimal GraphQL client (`StashClient(server_connection).call_GQL(...)`) and logger in Stash's plugin format (`log.info(...)`), standard library only: plugins need no `stashapp-tools`. |
 
 Each file documents its API at the top.

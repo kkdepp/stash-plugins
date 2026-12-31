@@ -9,7 +9,10 @@
  *     index: 0,                                  // item shown first
  *     load: function (item) {},                  // -> Promise of { url, handle } or { error }
  *     release: function (handle) {},             // the item is not shown any more
- *     keepAlive: function (handle) {}            // called every minute while it is shown
+ *     keepAlive: function (handle) {},           // called every minute while it is shown
+ *     cancel: function (item) {},                // (version 2) left before load() answered: stop loading it
+ *     details: function (item, media) {}         // (version 3) -> Promise of a line of text about the file (codec...);
+ *                                                // media: its <img> or <video>, just added to the page
  *   });
  *
  * Plays what the browser can decode, as is: no transcoding, no fallback. Previous / Next,
@@ -19,7 +22,7 @@
 (function () {
   'use strict';
 
-  var VERSION = 1;
+  var VERSION = 3;
   var NS = window.stashPluginsShared = window.stashPluginsShared || {};
   if (NS.mediaPlayer && NS.mediaPlayer.version >= VERSION) return;
 
@@ -50,6 +53,7 @@
     '.smp-stage video,.smp-stage img{max-width:100%;max-height:100%;object-fit:contain;background:#000;outline:none}',
     '.smp-msg{color:#e0e4f0;font:14px system-ui,sans-serif;max-width:560px;text-align:center;line-height:1.5}',
     '.smp-msg.err{color:#f0a830}',
+    '.smp-info{color:#e0e4f0;font:13px system-ui,sans-serif;padding:8px 16px 0;text-align:center;min-height:26px;box-sizing:border-box}',
     '.smp-path{color:#8b93b0;font:11px monospace;padding:8px 16px 12px;word-break:break-all;text-align:center}',
     '@media (max-width:700px){.smp-hdr{padding:8px 10px;gap:8px}.smp-stage{padding:0}.smp-btn{padding:6px 9px}}'
   ].join('');
@@ -71,6 +75,11 @@
 
   function releaseCurrent(p) {
     if (p.timer) { clearInterval(p.timer); p.timer = null; }
+    if (p.loading) {
+      var left = p.loading;
+      p.loading = null;
+      if (p.opts.cancel) p.opts.cancel(left);
+    }
     var stage = p.el.querySelector('.smp-stage');
     var v = stage && stage.querySelector('video');
     if (v) { v.pause(); v.removeAttribute('src'); v.load(); }   // stop the download before the link goes
@@ -94,11 +103,15 @@
     p.el.querySelector('.smp-name').textContent = item.name || '';
     p.el.querySelector('.smp-count').textContent = (i + 1) + ' / ' + items.length;
     p.el.querySelector('.smp-path').textContent = item.path || '';
+    var info = p.el.querySelector('.smp-info');
+    info.textContent = '';
     p.el.querySelector('.smp-prev').disabled = i === 0;
     p.el.querySelector('.smp-next').disabled = i === items.length - 1;
     message(p, TEXT.loading, false);
+    p.loading = item;
     Promise.resolve(p.opts.load(item)).then(function (res) {
       res = res || {};
+      if (cur === p && seq === p.seq) p.loading = null;
       if (cur !== p || seq !== p.seq) {           // closed or moved on meanwhile
         if (res.handle != null) p.opts.release(res.handle);
         return;
@@ -129,8 +142,15 @@
       stage.innerHTML = '';
       stage.appendChild(media);
       if (media.focus) media.focus();
+      if (p.opts.details) {
+        Promise.resolve(p.opts.details(item, media)).then(function (text) {
+          if (cur === p && seq === p.seq) info.textContent = text || '';
+        }, function () { /* no details: the file is still shown */ });
+      }
     }, function (e) {
-      if (cur === p && seq === p.seq) message(p, TEXT.failed + (e && e.message ? e.message : e), true);
+      if (cur !== p || seq !== p.seq) return;
+      p.loading = null;
+      message(p, TEXT.failed + (e && e.message ? e.message : e), true);
     });
   }
 
@@ -173,8 +193,9 @@
         '<button class="smp-btn smp-x" title="' + TEXT.close + '" aria-label="' + TEXT.close + '">&times;</button>' +
       '</div>' +
       '<div class="smp-stage"></div>' +
+      (opts.details ? '<div class="smp-info" role="status"></div>' : '<div class="smp-info" hidden></div>') +
       '<div class="smp-path"></div>';
-    var p = { el: el, opts: opts, index: -1, seq: 0, handle: null, timer: null };
+    var p = { el: el, opts: opts, index: -1, seq: 0, loading: null, handle: null, timer: null };
     el.querySelector('.smp-prev').onclick = function () { show(p, p.index - 1); };
     el.querySelector('.smp-next').onclick = function () { show(p, p.index + 1); };
     el.querySelector('.smp-x').onclick = close;

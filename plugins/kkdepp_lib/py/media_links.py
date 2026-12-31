@@ -28,7 +28,8 @@ own login, with HTTP Range (seeking) support, without transcoding.
 Rules kept here:
   - only links to regular files are created, never to folders: Stash's plugin loader follows
     links to folders (it would walk the library looking for .yml files);
-  - only files under one of the given library roots, with a browser-playable extension;
+  - only files under one of the given library roots, with a browser-playable extension (or a zip
+    / cbz archive when the plugin asks for it with archives=True);
   - removing a link never touches the file it points to: only symbolic links are unlinked.
 """
 
@@ -44,14 +45,15 @@ try:
 except ImportError:      # not available outside Linux/macOS (tests only)
     fcntl = None
 
-API_VERSION = 1
+API_VERSION = 2          # 2: create(..., archives=True)
 
 VIDEO_EXT = ("mp4", "m4v", "webm", "mov")
 IMAGE_EXT = ("jpg", "jpeg", "png", "gif", "webp", "avif")
 PLAYABLE_EXT = VIDEO_EXT + IMAGE_EXT
+ARCHIVE_EXT = ("zip", "cbz")     # read by the browser with HTTP Range, only when asked for
 STALE_SECONDS = 600      # a link whose player has not checked in for this long is removed
 MAX_LINKS = 20           # oldest links are removed beyond this
-_NAME = re.compile(r"^[A-Za-z0-9_-]{20,64}\.(%s)$" % "|".join(PLAYABLE_EXT))
+_NAME = re.compile(r"^[A-Za-z0-9_-]{20,64}\.(%s)$" % "|".join(PLAYABLE_EXT + ARCHIVE_EXT))
 
 
 class MediaLinkError(Exception):
@@ -110,14 +112,15 @@ class MediaLinks(object):
 
     # ── public API ──────────────────────────────────────────────────────────────
 
-    def create(self, path, roots, now=None):
-        """Link one file; returns the link's name (served as <assets>/media/<name>)."""
+    def create(self, path, roots, now=None, archives=False):
+        """Link one file; returns the link's name (served as <assets>/media/<name>).
+        archives: also accept zip / cbz files, for a page that reads them itself."""
         now = time.time() if now is None else now
         if not isinstance(path, str) or not path.startswith("/") or "\0" in path:
             raise MediaLinkError("invalid path")
         path = os.path.normpath(path)
         ext = extension(path)
-        if ext not in PLAYABLE_EXT:
+        if ext not in PLAYABLE_EXT and not (archives and ext in ARCHIVE_EXT):
             raise MediaLinkError("this format cannot be previewed in a browser")
         if not any(_under(path, r) for r in roots or [] if isinstance(r, str) and r.startswith("/")):
             raise MediaLinkError("only files inside a Stash library path can be previewed")

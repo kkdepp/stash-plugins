@@ -3,6 +3,21 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `kkdepp_lib.yml`
 and the git tag `kkdepp_lib-vX.Y.Z`.
 
+## 1.4.0 — 2026-12-31
+
+### Added
+- `media-player.js`: an optional line of details under the file (codec, dimensions...), filled in by the plugin that
+  opens the player. First used by File Browser. Other plugins work unchanged.
+
+## 1.3.0 — 2026-12-31
+
+### Added
+- `py/file_listing.py`: lists folders and measures their size, limited to the library paths. First used by File Browser.
+- `py/media_links.py`: can also link zip / cbz archives, only for a plugin that asks for it.
+- `media-player.js`: tells the plugin when a file is left before it was ready, so that its download can stop.
+
+Plugins using version 1.2.0 work unchanged.
+
 ## 1.2.0 — 2026-12-30
 
 ### Added
