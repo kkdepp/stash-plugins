@@ -35,5 +35,16 @@
 
 @media (max-width: 700px) {
   .fbrowser-page { padding: 0.5rem 0.5rem 0; }
-  .fbrowser-table .fbrowser-mtime { display: none; }
+  /* Two lines per row: the name, then date, size and In Stash. The column titles stay on one line, to sort. */
+  .fbrowser-table,
+  .fbrowser-table tbody { display: block; }
+  .fbrowser-table thead { display: block; position: sticky; top: 0; z-index: 1; background: var(--body-bg, #202b33); }
+  .fbrowser-table thead tr { display: flex; flex-wrap: wrap; justify-content: space-between; border-bottom: 1px solid rgba(255, 255, 255, 0.25); }
+  .fbrowser-table thead th { position: static; border: 0; }
+  .fbrowser-table tbody tr { display: grid; grid-template-columns: 1fr auto calc(4rem * var(--fbrowser-size)); border-bottom: 1px solid rgba(255, 255, 255, 0.12); }
+  .fbrowser-table tbody td { border: 0; }
+  .fbrowser-table td.fbrowser-name { grid-column: 1 / -1; padding-bottom: 0; }
+  .fbrowser-table td.fbrowser-mtime { white-space: normal; }
+  .fbrowser-table td:not(.fbrowser-name) { font-size: 0.9em; opacity: 0.85; }
+  .fbrowser-table td.fbrowser-known { text-align: right; }
 }

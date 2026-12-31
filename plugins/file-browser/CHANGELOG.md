@@ -3,6 +3,12 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `file-browser.yml`
 and the git tag `file-browser-vX.Y.Z`.
 
+## 1.1.3 — 2026-12-31
+
+### Fixed
+- The date was missing on phones and in narrow windows. Each row now takes two lines there: the name, then the date,
+  the size and In Stash.
+
 ## 1.1.2 — 2026-12-31
 
 ### Changed
