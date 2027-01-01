@@ -3,6 +3,28 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `file-browser.yml`
 and the git tag `file-browser-vX.Y.Z`.
 
+## 1.2.1 — 2027-01-01
+
+### Changed
+- Thumbnails can be made half as small as before. The smallest ones show no name: point at one to see it.
+
+## 1.2.0 — 2027-01-01
+
+### Added
+- List or Thumbnails in every folder, no longer only in archives. Folders and archives each remember their own choice.
+  Videos, images and archives show the cover or thumbnail Stash already has; no video is read to make one.
+- Zoom in the images of the preview with the mouse wheel or two fingers (needs `kkdepp_lib` 1.5.0).
+
+### Changed
+- The name filter of a folder comes back only when you return to it, with Back or the path at the top. Opened from the
+  list or the menu, a folder starts without a name filter.
+
+## 1.1.4 — 2027-01-01
+
+### Fixed
+- Going back to a folder cleared its name filter. Each folder now keeps its own until the tab is closed, also after a
+  refresh or a visit to another page of Stash.
+
 ## 1.1.3 — 2026-12-31
 
 ### Fixed

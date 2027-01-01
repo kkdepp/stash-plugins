@@ -16,8 +16,13 @@
   const PLUGIN_ID = 'file-browser';
   const ROUTE = '/file-browser';
   const MEDIA_URL = `/plugin/${PLUGIN_ID}/assets/media/`;
-  const VIEW_KEY = `${PLUGIN_ID}.archiveView`;      // localStorage: list or thumbnails
+  const VIEW_KEYS = {                               // localStorage: list or thumbnails, for folders and for archives
+    folder: `${PLUGIN_ID}.folderView`,
+    archive: `${PLUGIN_ID}.archiveView`,
+  };
+  const COVER_PAGE = 250;                           // covers asked to Stash at a time
   const SORT_KEY = `${PLUGIN_ID}.sort`;             // localStorage: last sort, as "size:down"
+  const NAMES_KEY = `${PLUGIN_ID}.names`;           // sessionStorage: name filter of each folder, by address
   const SIZE_KEY = `${PLUGIN_ID}.size.`;              // localStorage: size of the list and of the thumbnails
   const PLAYER_NEEDED = 3;                          // mediaPlayer.version
 
@@ -26,8 +31,9 @@
   const PAGE_ROWS = 500;                            // rows added to the page at a time
   const SIZES = {                                   // slider, for each view
     list: { min: 70, max: 200, step: 5, start: 100, unit: '%' },
-    grid: { min: 80, max: 500, step: 10, start: 160, unit: 'px' },
+    grid: { min: 40, max: 500, step: 10, start: 160, unit: 'px' },
   };
+  const MIN_CAPTION = 70;                           // pixels: below, the name of a thumbnail is only in its tooltip
   const MIN_LISTING = 240;                          // pixels: on a smaller screen the whole page scrolls
   const THUMB_PIXELS = 512;
   const THUMB_PARALLEL = 4;
@@ -323,6 +329,40 @@
     }
   }
 
+  // What Stash already has for each kind of file, so that no thumbnail is made from a video
+  const COVERS = [
+    { has: (row) => row.kind === 'video', field: 'findScenes', filter: 'scene_filter', items: 'scenes', cover: 'screenshot', files: 'files {path}' },
+    { has: (row) => row.kind === 'image', field: 'findImages', filter: 'image_filter', items: 'images', cover: 'thumbnail', files: 'files: visual_files {... on ImageFile {path} ... on VideoFile {path}}' },
+    { has: (row) => row.archive, field: 'findGalleries', filter: 'gallery_filter', items: 'galleries', cover: 'cover', files: 'files {path}' },
+  ];
+
+  /** Addresses of the covers Stash has for the files of a folder, through report({ path: address | null, ... }). */
+  async function findCovers(folder, rows, cancelled, report) {
+    const wanted = COVERS.map((type) => ({ ...type, rows: rows.filter((row) => !row.dir && type.has(row)) })).filter((type) => type.rows.length);
+    if (!wanted.length) return;
+    const self = (await findFolders([folder], '')).get(folder);
+    for (const type of wanted) {
+      const left = new Set(type.rows.map((row) => row.path));
+      for (let page = 1; self && left.size; page++) {
+        if (cancelled()) return;
+        const data = await gql(`{${type.field}(${type.filter}: {files_filter: {${under(self.id, 0)}}}, filter: {per_page: ${COVER_PAGE}, page: ${page}, sort: "id", direction: ASC}) {items: ${type.items} {paths {${type.cover}} ${type.files}}}}`);
+        const { items } = data[type.field];
+        const found = {};
+        items.forEach((item) => item.files.forEach(({ path }) => {
+          const address = item.paths[type.cover];
+          if (!address || !left.delete(path)) return;
+          const url = new URL(address, window.location.href);
+          found[path] = url.pathname + url.search;          // same address as the page, whatever Stash thinks its own is
+        }));
+        if (cancelled()) return;
+        report(found);
+        if (items.length < COVER_PAGE) break;
+      }
+      if (cancelled()) return;
+      report(Object.fromEntries([...left].map((path) => [path, null])));
+    }
+  }
+
   // ── Preview ────────────────────────────────────────────────────────────────
 
   const dataUrl = (blob) => new Promise((resolve, reject) => {
@@ -468,10 +508,33 @@
     }
   }
 
-  function Thumbnail({ archive, row }) {
+  /** Resolves once the browser has the image. */
+  const loaded = (url, signal) => new Promise((resolve, reject) => {
+    const image = new Image();
+    image.onload = () => resolve(url);
+    image.onerror = reject;
+    signal.addEventListener('abort', () => { image.src = ''; reject(signal.reason); }, { once: true });
+    image.src = url;
+  });
+
+  /** An image file of a folder, through a temporary link. */
+  async function fileBlob(path, signal) {
+    const { name } = await call({ action: 'link', path });
+    try {
+      const response = await fetch(MEDIA_URL + encodeURIComponent(name), { credentials: 'same-origin', cache: 'no-store', signal });
+      if (!response.ok) throw new Error(TEXT.http(response.status));
+      return await response.blob();
+    } finally {
+      quiet(call({ action: 'unlink', name }));
+    }
+  }
+
+  /** cover: address of the image Stash has for this file, null if none, undefined when not known yet. */
+  function Thumbnail({ archive, row, cover }) {
     const box = useRef(null);
     const [url, setUrl] = useState(null);
-    const possible = row.kind === 'image' && !row.entry.reason && row.size <= MAX_THUMB;
+    const readable = row.kind === 'image' && !row.entry?.reason && row.size <= MAX_THUMB;
+    const possible = archive ? readable : Boolean(cover) || (cover === null && readable);
     useEffect(() => {
       if (!possible) return undefined;
       let stop = null;
@@ -481,7 +544,8 @@
         if (visible && !stop) {
           stop = enqueue(async (signal) => {
             try {
-              const small = await shrink(await archive.blob(row.entry, signal));
+              const small = cover ? await loaded(cover, signal)
+                : await shrink(await (archive ? archive.blob(row.entry, signal) : fileBlob(row.path, signal)));
               if (gone) return;
               observer.disconnect();
               setUrl(small);
@@ -498,7 +562,7 @@
         observer.disconnect();
         if (stop) stop();
       };
-    }, [archive, row.entry, possible]);
+    }, [archive, row.entry, row.path, cover, possible]);
     return h('span', { ref: box, className: 'fbrowser-thumb' }, url ? h('img', { src: url, alt: '' }) : icon(rowIcon(row)));
   }
 
@@ -517,6 +581,9 @@
     const text = query.toString();
     return ROUTE + (text ? `?${text}` : '');
   }
+
+  /** Link of the breadcrumb: marked, because it brings back the name filter of a folder, unlike the other links. */
+  const crumbLink = (to) => ({ pathname: ROUTE, search: to.slice(ROUTE.length), state: { fromCrumb: true } });
 
   function Breadcrumb({ roots, path, inside }) {
     const crumbs = [{ label: TEXT.library, to: address('') }];
@@ -537,7 +604,7 @@
     return h('nav', { className: 'fbrowser-crumbs', 'aria-label': 'Breadcrumb' }, crumbs.map((crumb, i) =>
       h(React.Fragment, { key: i },
         i > 0 && h('span', { className: 'text-muted' }, '/'),
-        i === crumbs.length - 1 ? h('strong', { 'aria-current': 'page' }, crumb.label) : h(ReactRouterDOM.Link, { to: crumb.to }, crumb.label))));
+        i === crumbs.length - 1 ? h('strong', { 'aria-current': 'page' }, crumb.label) : h(ReactRouterDOM.Link, { to: crumbLink(crumb.to) }, crumb.label))));
   }
 
   function Filters({ name, setName, filters, setFilters }) {
@@ -596,15 +663,17 @@
         h('td', { className: 'fbrowser-known' }, known[row.path] == null ? (checking ? h(Spinner) : '') : known[row.path] ? TEXT.yes : TEXT.no)))));
   }
 
-  function Grid({ rows, target, archive }) {
-    return h('div', { className: 'fbrowser-grid' }, rows.map((row) => h('div', { key: `${row.dir}${row.path}`, className: 'fbrowser-tile' },
+  function Grid({ rows, target, archive, covers, captions }) {
+    return h('div', { className: 'fbrowser-grid' }, rows.map((row) => h('div', { key: `${row.dir}${row.path}`, className: 'fbrowser-tile', title: row.name },
       target(row, 'fbrowser-target',
-        row.dir ? h('span', { className: 'fbrowser-thumb' }, icon('faFolder')) : h(Thumbnail, { archive, row }),
-        h('span', { className: 'fbrowser-caption', title: row.name }, row.name)))));
+        row.dir ? h('span', { className: 'fbrowser-thumb' }, icon('faFolder')) : h(Thumbnail, { archive, row, cover: covers[row.path] }),
+        h('span', { className: captions ? 'fbrowser-caption' : 'sr-only' }, (row.archive || row.kind === 'video') && icon(rowIcon(row)), row.name)))));
   }
 
-  function savedView() {
-    try { return localStorage.getItem(VIEW_KEY) === 'list' ? 'list' : 'grid'; } catch { return 'grid'; }
+  function savedView(place) {
+    let view = null;
+    try { view = localStorage.getItem(VIEW_KEYS[place]); } catch { /* not remembered */ }
+    return view === 'list' || view === 'grid' ? view : place === 'archive' ? 'grid' : 'list';
   }
 
   function savedSort() {
@@ -612,6 +681,13 @@
     try { text = localStorage.getItem(SORT_KEY); } catch { /* not remembered */ }
     const [key, direction] = (text || '').split(':');
     return Object.keys(TEXT.columns).includes(key) ? { key, down: direction === 'down' } : { key: 'name', down: false };
+  }
+
+  function savedNames() {
+    try {
+      const names = JSON.parse(sessionStorage.getItem(NAMES_KEY));
+      return Object.fromEntries(Object.entries(names || {}).filter(([, name]) => typeof name === 'string'));
+    } catch { return {}; }
   }
 
   function savedSize(view) {
@@ -639,7 +715,9 @@
   }
 
   function BrowserPage() {
-    const query = new URLSearchParams(ReactRouterDOM.useLocation().search);
+    const location = ReactRouterDOM.useLocation();
+    const history = ReactRouterDOM.useHistory();
+    const query = new URLSearchParams(location.search);
     const path = query.get('path') || '';
     const inside = path && query.has('in') ? query.get('in').replace(/([^/])$/, '$1/') : null;   // null: a real folder
     const inArchive = inside != null;
@@ -647,10 +725,14 @@
     const [reloads, setReloads] = useState(0);
     const [content, setContent] = useState(null);         // { source, roots, entries, archive } or { source, error }
     const [roots, setRoots] = useState([]);
-    const [name, setName] = useState('');
+    const [names, setNames] = useState(savedNames);       // name filter of each folder, for a return to it
+    const here = address(path, inside);
+    const name = names[here] || '';
     const [filters, setFilters] = useState(NO_FILTERS);
     const [sort, setSort] = useState(savedSort);
-    const [view, setView] = useState(savedView);
+    const [views, setViews] = useState(() => ({ folder: savedView('folder'), archive: savedView('archive') }));
+    const place = inArchive ? 'archive' : 'folder';
+    const shape = views[place];                           // list or grid
     const [itemSizes, setItemSizes] = useState(() => ({ list: savedSize('list'), grid: savedSize('grid') }));
     const [limit, setLimit] = useState(PAGE_ROWS);
     const pageBox = useRef(null);
@@ -658,6 +740,7 @@
     const height = useScreenHeight(pageBox);
     const [sizes, setSizes] = useState({});
     const [known, setKnown] = useState({});
+    const [covers, setCovers] = useState({});
     const [check, setCheck] = useState({ busy: false, error: null });
 
     const libraryOk = window.stashPluginsShared?.mediaPlayer?.version >= PLAYER_NEEDED;
@@ -693,7 +776,10 @@
       return () => { gone = true; if (archive) archive.close(); };
     }, [source]);
 
-    useEffect(() => { setName(''); setLimit(PAGE_ROWS); if (listing.current) listing.current.scrollTop = 0; }, [path, inside]);
+    useLayoutEffect(() => {              // opened by a link (listing, menu), not a return (breadcrumb, Back, refresh): no name filter
+      if (history.action !== 'POP' && !location.state?.fromCrumb) setName('');
+    }, [path, inside]);
+    useEffect(() => { setLimit(PAGE_ROWS); if (listing.current) listing.current.scrollTop = 0; }, [path, inside]);
     useEffect(() => { setSizes({}); }, [reloads]);
 
     const current = content?.source === source ? content : null;      // not the previous folder's
@@ -715,6 +801,16 @@
       return () => { gone = true; };
     }, [rows]);
 
+    // Covers: only for thumbnails on screen, and none inside an archive, whose images are read from the archive
+    useEffect(() => {
+      setCovers({});
+      if (inArchive || shape !== 'grid' || !path || !rows.length) return undefined;
+      let gone = false;
+      findCovers(path === '/' ? path : path.replace(/\/+$/, ''), rows, () => gone, (part) => setCovers((old) => ({ ...old, ...part })))
+        .catch(() => { /* the icons stay */ });
+      return () => { gone = true; };
+    }, [rows, shape]);
+
     const valueOf = (row, key) => (key === 'known' ? known[row.path] : key === 'size' ? row.size ?? sizes[row.path]?.bytes : row[key]);
     const shown = useMemo(() => sortRows(filterRows(rows, name, filters, valueOf), sort, valueOf), [rows, name, filters, sort, sizes, known]);
 
@@ -723,15 +819,20 @@
       set({ loading: true });
       call({ action: 'size', path: row.path }).then((r) => set(r.size), (e) => set({ error: e.message }));
     };
+    const setName = (text) => {
+      const next = { ...names, [here]: text };
+      if (!text) delete next[here];
+      setNames(next);
+      try { sessionStorage.setItem(NAMES_KEY, JSON.stringify(next)); } catch { /* not remembered */ }
+    };
     const changeSort = (next) => {
       setSort(next);
       try { localStorage.setItem(SORT_KEY, `${next.key}:${next.down ? 'down' : 'up'}`); } catch { /* not remembered */ }
     };
     const changeView = (next) => {
-      setView(next);
-      try { localStorage.setItem(VIEW_KEY, next); } catch { /* not remembered */ }
+      setViews((old) => ({ ...old, [place]: next }));
+      try { localStorage.setItem(VIEW_KEYS[place], next); } catch { /* not remembered */ }
     };
-    const shape = inArchive && view === 'grid' ? 'grid' : 'list';
     const range = SIZES[shape];
     const changeSize = (e) => {
       const size = Number(e.target.value);
@@ -755,8 +856,8 @@
         h('span', { role: 'status' }, current?.error ? '' : !current ? (inArchive ? TEXT.readingArchive : TEXT.loading)
           : TEXT.summary(shown.length - files.length, files.length, formatBytes(files.reduce((sum, row) => sum + (row.size || 0), 0)))),
         h(Bootstrap.Button, { size: 'sm', variant: 'secondary', onClick: () => setReloads((n) => n + 1) }, TEXT.reload),
-        inArchive && h(Bootstrap.ButtonGroup, { size: 'sm' }, [['list', TEXT.list], ['grid', TEXT.thumbnails]].map(([key, label]) =>
-          h(Bootstrap.Button, { key, variant: 'secondary', active: view === key, 'aria-pressed': view === key, onClick: () => changeView(key) }, label))),
+        h(Bootstrap.ButtonGroup, { size: 'sm' }, [['list', TEXT.list], ['grid', TEXT.thumbnails]].map(([key, label]) =>
+          h(Bootstrap.Button, { key, variant: 'secondary', active: shape === key, 'aria-pressed': shape === key, onClick: () => changeView(key) }, label))),
         h('label', { className: 'fbrowser-slider' }, TEXT.size,
           h('input', { type: 'range', min: range.min, max: range.max, step: range.step, value: itemSizes[shape], onChange: changeSize, 'aria-valuetext': `${itemSizes[shape]}${range.unit}` }))),
       current?.error && h('p', { className: 'text-danger', role: 'alert' }, TEXT.failed + current.error),
@@ -768,7 +869,7 @@
       !current && h(Spinner),
       current?.entries && !shown.length && h('p', { className: 'text-muted' }, rows.length ? TEXT.noMatch : TEXT.empty),
       page.length > 0 && (shape === 'grid'
-        ? h(Grid, { rows: page, target, archive: current.archive })
+        ? h(Grid, { rows: page, target, archive: current.archive, covers, captions: itemSizes.grid >= MIN_CAPTION })
         : h(Table, { rows: page, target, sort, setSort: changeSort, sizes, onMeasure: measure, known, checking: check.busy })),
       shown.length > limit && h(Bootstrap.Button, { variant: 'secondary', onClick: () => setLimit(limit + PAGE_ROWS) },
         TEXT.more(Math.min(PAGE_ROWS, shown.length - limit)))));

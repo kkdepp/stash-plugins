@@ -11,11 +11,15 @@ Click **Files** in Stash's main menu, after Scenes, Images, Groups...
   folder, so refresh, Back and bookmarks work.
 - **Videos and images** open in a preview player. Previous / Next (arrow keys) follow the order and the filters of the list.
   Below it: codec, dimensions and, for a video, frames per second.
-- **Archives** show their images as thumbnails, or as a list (the choice is remembered in this browser).
+- **List** or **Thumbnails**, in folders and in archives. Each choice is remembered in this browser.
+- **Zoom** in an image of the preview: mouse wheel, or two fingers. Drag to move around.
 - **Display size** (slider): size of the thumbnails, or of the list. Each is remembered in this browser.
+  The smallest thumbnails show no name: point at one to see it.
 - Only the listing scrolls: the path and the filters stay on screen.
 - **Sort**: click a column title. The last sort is remembered in this browser, and also orders the thumbnails.
 - **Filters**: name, date, size (in MB) and **In Stash**. A folder whose size or status is not known yet stays visible.
+  A folder opens without a name filter, except when you return to it with Back or the path at the top: its
+  last one is applied again.
 - **In Stash**: for a file, a scene, an image or a gallery uses it; for a folder, at least one file below it is used.
 - **Measure** computes the size of a folder. It stops after 30 seconds and then shows a partial total (≥).
 
@@ -30,8 +34,10 @@ the server. This suits archives made without compression (level 0, "store") best
 - The preview plays what the browser can decode, without conversion: mp4, m4v, webm, mov, jpg, png, gif, webp, avif.
 - A file inside an archive is downloaded whole before it is shown. Limits: 128 MB for an image, 1 GB for a video, 256 MB
   for a compressed video.
-- Thumbnails are made from the original images, as you scroll: slower with large images or slow storage. No thumbnail
-  above 64 MB, nor for videos.
+- In a folder, thumbnails are the ones Stash has: cover of the scene, of the gallery, or thumbnail of the image. No video is
+  ever read to make one: a video that Stash does not know, or that is inside an archive, keeps its icon.
+- The other images, and those of archives, are read whole to make the thumbnail, as you scroll: slower with large images or
+  slow storage. No thumbnail above 64 MB.
 - The codec and the frame rate are not shown for a compressed video inside an archive, nor the frame rate of an animated image.
 - Not supported: encrypted archives, archives in several parts, archives inside archives, rar and 7z.
 - Only the folders declared as library paths in Stash can be browsed.
@@ -44,7 +50,7 @@ next time the page is used, after 10 minutes. Only the link is removed, never th
 
 ## Requirements
 
-Stash 0.32.x, and the `kkdepp_lib` plugin 1.4.0 or later, installed next to this one. Python 3 (standard library only).
+Stash 0.32.x, and the `kkdepp_lib` plugin 1.4.0 or later (1.5.0 to zoom), installed next to this one. Python 3 (standard library only).
 
 ## Install
 
