@@ -22,6 +22,7 @@
 .fbrowser-table .fbrowser-known { white-space: nowrap; }
 .fbrowser-table .fbrowser-size { text-align: right; }
 .fbrowser-target { display: inline-flex; align-items: center; gap: 0.5rem; }
+.fbrowser-target > svg { flex: none; }
 .fbrowser-measure { opacity: 0.7; }
 
 .fbrowser-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(var(--fbrowser-size), 100%), 1fr)); gap: min(0.75rem, var(--fbrowser-size) * 0.1); margin-bottom: 1rem; }
@@ -33,6 +34,15 @@
 .fbrowser-thumb svg { font-size: min(2.5rem, var(--fbrowser-size) * 0.4); opacity: 0.6; }
 .fbrowser-caption { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 0.85rem; text-align: center; }
 .fbrowser-caption svg { margin-right: 0.25rem; opacity: 0.6; }
+
+/* Wide window: the columns follow the names instead of going to the far right; a very long name takes several lines */
+@media (min-width: 701px) {
+  .table.fbrowser-table { width: auto; max-width: 100%; }
+  .fbrowser-table td.fbrowser-name { width: auto; min-width: min(20em, 20vw); }
+  .fbrowser-table .fbrowser-name .fbrowser-target { max-width: 45em; }
+  .fbrowser-table th:not(:first-child),
+  .fbrowser-table td:not(:first-child) { padding-left: 2rem; }
+}
 
 @media (max-width: 700px) {
   .fbrowser-page { padding: 0.5rem 0.5rem 0; }

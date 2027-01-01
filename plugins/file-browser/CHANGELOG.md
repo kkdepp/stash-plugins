@@ -3,6 +3,12 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `file-browser.yml`
 and the git tag `file-browser-vX.Y.Z`.
 
+## 1.2.2 — 2027-01-01
+
+### Fixed
+- In a wide window, the date, the size and In Stash were at the far right of the list, away from the names. They now come
+  right after the names, and a very long name takes several lines.
+
 ## 1.2.1 — 2027-01-01
 
 ### Changed
