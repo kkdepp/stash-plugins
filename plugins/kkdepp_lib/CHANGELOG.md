@@ -3,6 +3,12 @@
 All notable changes to this plugin. Versions follow SemVer and match the `version` field of `kkdepp_lib.yml`
 and the git tag `kkdepp_lib-vX.Y.Z`.
 
+## 1.5.0 — 2027-01-01
+
+### Added
+- `media-player.js`: zoom in images with the mouse wheel or two fingers, and drag to move around. Every plugin that uses
+  the preview player gets it, without any change.
+
 ## 1.4.0 — 2026-12-31
 
 ### Added

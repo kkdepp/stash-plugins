@@ -17,16 +17,19 @@
  *
  * Plays what the browser can decode, as is: no transcoding, no fallback. Previous / Next,
  * arrow keys (when the video does not have the focus), Page Up / Page Down, Esc to close.
+ * Images zoom with the mouse wheel or two fingers, and move by dragging (version 4).
  * Older plugins shipped their own copy of this file: the highest version stays installed.
  */
 (function () {
   'use strict';
 
-  var VERSION = 3;
+  var VERSION = 4;
   var NS = window.stashPluginsShared = window.stashPluginsShared || {};
   if (NS.mediaPlayer && NS.mediaPlayer.version >= VERSION) return;
 
   var KEEP_ALIVE_MS = 60000;
+  var MAX_ZOOM = 8;        // times the size on screen; more for an image with more pixels than that
+  var DRAG_PIXELS = 4;     // a smaller movement is a click
   var TEXT = {
     loading: 'Preparing the preview…',
     prev: 'Previous',
@@ -51,6 +54,8 @@
     '.smp-x{font-size:22px;line-height:1;padding:2px 10px}',
     '.smp-stage{flex:1;min-height:0;display:flex;align-items:center;justify-content:center;padding:0 12px}',
     '.smp-stage video,.smp-stage img{max-width:100%;max-height:100%;object-fit:contain;background:#000;outline:none}',
+    '.smp-zoom{overflow:hidden;touch-action:none}',
+    '.smp-zoom img{user-select:none;-webkit-user-select:none;-webkit-touch-callout:none}',
     '.smp-msg{color:#e0e4f0;font:14px system-ui,sans-serif;max-width:560px;text-align:center;line-height:1.5}',
     '.smp-msg.err{color:#f0a830}',
     '.smp-info{color:#e0e4f0;font:13px system-ui,sans-serif;padding:8px 16px 0;text-align:center;min-height:26px;box-sizing:border-box}',
@@ -96,6 +101,7 @@
   function show(p, i) {
     var items = p.opts.items;
     if (i < 0 || i >= items.length) return;
+    p.dragged = false;
     releaseCurrent(p);
     p.index = i;
     var item = items[i];
@@ -140,7 +146,7 @@
       }
       media.src = res.url;
       stage.innerHTML = '';
-      stage.appendChild(media);
+      stage.appendChild(item.kind === 'image' ? zoomable(p, media) : media);
       if (media.focus) media.focus();
       if (p.opts.details) {
         Promise.resolve(p.opts.details(item, media)).then(function (text) {
@@ -152,6 +158,81 @@
       p.loading = null;
       message(p, TEXT.failed + (e && e.message ? e.message : e), true);
     });
+  }
+
+  /** Wheel, two fingers and dragging on an image. The listeners go with the stage's zoom layer, at the next file. */
+  function zoomable(p, img) {
+    var box = document.createElement('div');
+    box.className = 'smp-stage smp-zoom';
+    box.style.cssText = 'align-self:stretch;padding:0;min-width:0';
+    box.appendChild(img);
+    img.draggable = false;
+    var scale = 1, x = 0, y = 0;
+    var fingers = {};                // pointerId -> last position
+    var start = null;                // where the gesture began
+
+    function apply() {
+      // No empty space beside an image larger than the stage; a smaller one stays centred
+      var mx = Math.max(0, (img.offsetWidth * scale - box.clientWidth) / 2);
+      var my = Math.max(0, (img.offsetHeight * scale - box.clientHeight) / 2);
+      x = Math.max(-mx, Math.min(mx, x));
+      y = Math.max(-my, Math.min(my, y));
+      img.style.transform = scale === 1 ? '' : 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')';
+      box.style.cursor = mx || my ? 'grab' : '';
+    }
+
+    /** Zoom by `factor`, keeping the point of the image under (cx, cy) in place. */
+    function zoom(factor, cx, cy) {
+      var r = box.getBoundingClientRect();
+      var max = Math.max(MAX_ZOOM, img.offsetWidth ? 2 * img.naturalWidth / img.offsetWidth : 0);
+      var next = Math.max(1, Math.min(max, scale * factor));
+      var px = cx - r.left - r.width / 2;
+      var py = cy - r.top - r.height / 2;
+      x = px - (px - x) * next / scale;
+      y = py - (py - y) * next / scale;
+      scale = next;
+      apply();
+    }
+
+    function middle() {
+      var ids = Object.keys(fingers);
+      var a = fingers[ids[0]], b = fingers[ids[1]] || a;
+      return { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2, gap: Math.sqrt(Math.pow(a.x - b.x, 2) + Math.pow(a.y - b.y, 2)) };
+    }
+
+    box.addEventListener('wheel', function (e) {
+      e.preventDefault();
+      var pixels = e.deltaY * (e.deltaMode === 1 ? 33 : e.deltaMode === 2 ? 400 : 1);
+      // ctrlKey: two fingers on a touchpad, which send small steps
+      zoom(Math.exp(-Math.max(-200, Math.min(200, pixels)) * (e.ctrlKey ? 0.01 : 0.002)), e.clientX, e.clientY);
+    }, { passive: false });
+
+    box.addEventListener('pointerdown', function (e) {
+      if (e.pointerType === 'mouse' && e.button !== 0) return;
+      if (!Object.keys(fingers).length) start = { x: e.clientX, y: e.clientY };
+      if (Object.keys(fingers).length >= 2) return;
+      fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+    });
+    box.addEventListener('pointermove', function (e) {
+      if (!fingers[e.pointerId]) return;
+      var two = Object.keys(fingers).length === 2;
+      if (!p.dragged) {
+        if (!two && Math.abs(e.clientX - start.x) + Math.abs(e.clientY - start.y) < DRAG_PIXELS) return;
+        p.dragged = true;
+      }
+      try { box.setPointerCapture(e.pointerId); } catch (err) { /* already lifted */ }
+      var before = middle();
+      fingers[e.pointerId] = { x: e.clientX, y: e.clientY };
+      var after = middle();
+      x += after.x - before.x;
+      y += after.y - before.y;
+      if (two && before.gap > 0) zoom(after.gap / before.gap, after.x, after.y);
+      else apply();
+    });
+    ['pointerup', 'pointercancel'].forEach(function (name) {
+      box.addEventListener(name, function (e) { delete fingers[e.pointerId]; });
+    });
+    return box;
   }
 
   function onKey(e) {
@@ -199,7 +280,11 @@
     el.querySelector('.smp-prev').onclick = function () { show(p, p.index - 1); };
     el.querySelector('.smp-next').onclick = function () { show(p, p.index + 1); };
     el.querySelector('.smp-x').onclick = close;
-    el.onclick = function (e) { if (e.target === el || e.target.classList.contains('smp-stage')) close(); };
+    el.addEventListener('pointerdown', function (e) { if (e.isPrimary) p.dragged = false; }, true);
+    el.onclick = function (e) {
+      if (p.dragged) { p.dragged = false; return; }        // end of a move or a zoom, not a click
+      if (e.target === el || e.target.classList.contains('smp-stage')) close();
+    };
     document.body.appendChild(el);
     document.addEventListener('keydown', onKey, true);
     cur = p;
