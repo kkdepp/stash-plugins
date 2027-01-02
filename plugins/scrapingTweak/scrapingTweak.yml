@@ -1,0 +1,12 @@
+name: Scraping Tweak
+description: Small improvements to scraping. Cleans the file name that Stash puts in the scraper search of a scene without a title.
+version: 1.0.0
+url: https://github.com/kkdepp/stash-plugins/tree/main/plugins/scrapingTweak
+ui:
+  javascript:
+    - scrapingTweak.js
+settings:
+  cleanFilename:
+    displayName: "Clean filename in search"
+    description: "When a scene has no title, Stash searches for its file name. Remove the extension and replace special characters with spaces."
+    type: BOOLEAN

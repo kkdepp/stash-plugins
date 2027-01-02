@@ -13,6 +13,7 @@ Plugins for [Stash](https://github.com/stashapp/stash), tested on **Stash v0.31.
 | [Filtered Duplicate Checker](plugins/filtered-dupe-checker/) | Duplicate checker limited to the scenes of the current list: phash distance slider, maximum duration difference and quality score, in a new tab. |
 | [File Browser](plugins/file-browser/) | Browse the folders of the library and open zip / cbz archives like folders, without extracting them: thumbnails, image and video preview, filters. Read-only. |
 | [Flexible Date Input](plugins/flexible-date-input/) | Date boxes accept any separator (2021.03.05, 2021/03/05, 2021 03 05, 20210305) and turn it into Stash's YYYY-MM-DD as you type or paste. |
+| [Scraping Tweak](plugins/scrapingTweak/) | Scraper search of a scene without a title: starts with a clean file name, without its extension and special characters (option). |
 | [kkdepp_lib](plugins/kkdepp_lib/) | Shared code used by the plugins above. Installed automatically with them. |
 
 ## Install from Stash (recommended)
